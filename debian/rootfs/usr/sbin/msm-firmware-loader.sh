@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
+# Copyright (c) 2022 Nikita Travkin
 
 #
 # This script is responsible for loading firmware blobs from firmware

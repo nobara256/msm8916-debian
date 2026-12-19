@@ -261,3 +261,12 @@ example. The build merges all of a board's overlays into one `.dtb`. Delete an o
 - [msm8916-mainline](https://github.com/msm8916-mainline) for the kernel and the lk1st/lk2nd bootloader
 - [postmarketOS](https://postmarketos.org) for the firmware loader and the base of the 6.12 kernel configuration
 - [OpenStick](https://github.com/OpenStick) for bringing Debian to these sticks
+
+## License
+
+[MIT](LICENSE), with two exceptions:
+
+- The files in `kernel/` are under the Linux kernel's license, GPL-2.0.
+- `msm-firmware-loader.sh` is also MIT, but copyright 2022 Nikita Travkin (postmarketOS).
+
+The built images contain Debian's packages and the Linux kernel, each under its own license.
