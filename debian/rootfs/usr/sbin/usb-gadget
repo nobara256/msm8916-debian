@@ -1,0 +1,104 @@
+#!/bin/sh
+# Make the stick show up on a computer's USB port as two devices:
+#
+#   - a network card     usb0 on the stick     (type "CDC NCM")
+#   - a serial port      ttyGS0 on the stick, /dev/ttyACM0 on the computer     (type "CDC ACM")
+#
+# Usage: usb-gadget start | stop       (usb-gadget.service runs it at boot)
+#
+# How it works: the kernel's "configfs" is a directory tree that describes a USB device. Making a
+# directory creates a part of the device, writing to a file sets a property, and writing the name of
+# the USB controller to the file UDC switches the device on.
+#
+# The IDs and MAC addresses are the same as on the OpenStick Debian image.
+
+set -eu		# stop at the first error, and treat unset variables as errors
+
+GADGET=/sys/kernel/config/usb_gadget/openx
+
+fail() {
+	echo "usb-gadget: $*" >&2
+	exit 1
+}
+
+# Print the product name, such as "4G Wifi Dongle (Debian 13)". The parentheses run this in a
+# subshell, so the variables from os-release do not leak into this script.
+product_name() (
+	. /etc/os-release
+	echo "4G Wifi Dongle (${NAME%% *} ${VERSION_ID:-})"	# ${NAME%% *}: only the first word
+)
+
+start() {
+	modprobe libcomposite
+	mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+	[ ! -e "$GADGET" ] || fail "$GADGET already exists"
+
+	# The USB controller. The stick has exactly one.
+	controller=$(ls /sys/class/udc | head -n1)
+	[ -n "$controller" ] || fail "no USB device controller"
+
+	mkdir "$GADGET"
+	cd "$GADGET"
+
+	# Who we are: 1d6b:0104 is the Linux Foundation's "multifunction composite gadget"
+	echo 0x1d6b > idVendor
+	echo 0x0104 > idProduct
+	echo 0x0001 > bcdDevice		# device version 0.01
+	echo 0x0200 > bcdUSB		# USB 2.0
+	echo 0x40 > bMaxPacketSize0
+
+	# Class ef/02/01: several functions in one device, each with its own driver
+	echo 0xef > bDeviceClass
+	echo 0x02 > bDeviceSubClass
+	echo 0x01 > bDeviceProtocol
+
+	# Names the computer shows (0x409 is US English)
+	mkdir strings/0x409
+	echo Qualcomm > strings/0x409/manufacturer
+	product_name > strings/0x409/product
+	echo MSM8916 > strings/0x409/serialnumber
+
+	# The two functions. Fixed MAC addresses, so the computer sees the same network card every time.
+	mkdir functions/ncm.usb0
+	echo 02:00:00:00:00:01 > functions/ncm.usb0/dev_addr	# the stick's side
+	echo 02:00:00:00:00:02 > functions/ncm.usb0/host_addr	# the computer's side
+	mkdir functions/acm.usb0
+
+	# One configuration that contains both functions
+	mkdir configs/c.1
+	mkdir configs/c.1/strings/0x409
+	echo ACM+NCM > configs/c.1/strings/0x409/configuration
+	echo 0x80 > configs/c.1/bmAttributes	# powered by the USB port
+	echo 500 > configs/c.1/MaxPower		# at most 500 mA
+	ln -s functions/ncm.usb0 configs/c.1/
+	ln -s functions/acm.usb0 configs/c.1/
+
+	# Switch it on: from here the computer sees the device
+	echo "$controller" > UDC
+}
+
+stop() {
+	[ -d "$GADGET" ] || exit 0	# not running
+	cd "$GADGET"
+
+	# Switch it off, if it is on
+	[ -z "$(cat UDC)" ] || echo "" > UDC
+
+	# Take it apart in the reverse order. configfs removes the files in a directory by itself.
+	rm -f configs/c.1/ncm.usb0 configs/c.1/acm.usb0
+	rmdir configs/c.1/strings/0x409
+	rmdir configs/c.1
+	rmdir functions/ncm.usb0 functions/acm.usb0
+	rmdir strings/0x409
+	cd /
+	rmdir "$GADGET"
+}
+
+case ${1:-} in
+	start) start ;;
+	stop) stop ;;
+	*)
+		echo "usage: $0 start|stop" >&2
+		exit 2
+		;;
+esac

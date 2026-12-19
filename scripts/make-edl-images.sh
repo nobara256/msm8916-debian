@@ -1,0 +1,752 @@
+#!/bin/bash
+#
+# Build the two images to flash onto the dongle in EDL mode. Runs on your
+# computer, without root.
+#
+# Usage: scripts/make-edl-images.sh [CONFIG_FILE]
+#
+# CONFIG_FILE is dongle.conf in the repository, unless you name another one. Copy
+# dongle.conf.example to dongle.conf and fill it in first.
+#
+# The images go to a new directory, out/images/<date>-<time>/:
+#
+#   boot.img              for the "boot" partition: kernel, device tree, boot config
+#   debian-rootfs.img     for the "rootfs" partition: Debian with your settings.
+#                         Only as big as needed; it grows to the whole partition
+#                         when the dongle boots.
+#   SHA256SUMS            their checksums
+#   ssh_host_ed25519_key  the dongle's SSH identity, if a new one was made
+#
+# The images hold your Wi-Fi password and the dongle's private SSH host key, so
+# only you can read them. Never publish them.
+#
+# This script never flashes anything. It prints the commands for that at the end.
+
+# Stop at the first error, also inside functions and pipes, and treat unset
+# variables as errors.
+set -Eeuo pipefail
+
+# When a command fails, say which one and where.
+trap 'echo "ERROR: line $LINENO failed: $BASH_COMMAND" >&2' ERR
+
+# Files we create are readable only by you, unless we say otherwise.
+umask 077
+
+
+# ------------------------------------------------------------------------------
+# Directories and files
+# ------------------------------------------------------------------------------
+
+repo_dir=$(cd "$(dirname "$0")/.." && pwd)
+config_file=${1:-$repo_dir/dongle.conf}
+
+downloads_dir=$repo_dir/out/downloads
+images_dir=$repo_dir/out/images/$(date +%Y-%m-%d-%H%M%S)
+
+# Where the images are put together. It is deleted at the end.
+work_dir=$images_dir/work
+rootfs_dir=$work_dir/rootfs                     # the contents of debian-rootfs.img
+boot_dir=$work_dir/boot                         # the contents of boot.img
+
+
+# ------------------------------------------------------------------------------
+# The dongle
+# ------------------------------------------------------------------------------
+
+github_repo=nobara256/msm8916-debian
+board=msm8916-hmuf02-v5
+dongle_user=debian
+
+# The partitions of the HMUF02, in bytes
+boot_partition_bytes=67108864
+rootfs_partition_bytes=3730799104
+
+# What the kernel needs to boot:
+#
+#   root=PARTLABEL=rootfs   the partition named "rootfs" is /
+#   rw rootwait             mount it writable, and wait until the eMMC is ready
+#   console=, earlycon      show kernel messages on the UART serial port
+#   swiotlb=4096            a small buffer (8 MB instead of 64), to save memory
+#   no_framebuffer=true     there is no screen
+required_kernel_cmdline="earlycon root=PARTLABEL=rootfs console=ttyMSM0,115200 no_framebuffer=true rw rootwait swiotlb=4096"
+
+# The bootloader (lk1st) reads the boot partition itself, and knows only old
+# features of the ext2 filesystem. These are the ones of the original partition.
+boot_filesystem_features="ext_attr resize_inode dir_index filetype sparse_super large_file"
+
+# Free space to leave in the root image, for the time before it has grown
+rootfs_free_mb=64
+
+
+# ------------------------------------------------------------------------------
+# Helper functions
+# ------------------------------------------------------------------------------
+
+# Print an error message and stop.
+die() {
+	echo "ERROR: $*" >&2
+	exit 1
+}
+
+# Print a headline, to show what the script is doing.
+headline() {
+	echo
+	echo "== $*"
+}
+
+# Ask a yes/no question. Anything but "y" or "yes" means no.
+# Usage: if ask "Question?"; then ...
+ask() {
+	local answer=
+
+	read -r -p "$1 [y/N] " answer || echo
+	[[ ${answer,,} == y || ${answer,,} == yes ]]
+}
+
+# Run a command that thinks it is root. This uses a "user namespace": in there,
+# your own user id looks like root's, and the other ids are spare ones that
+# /etc/subuid reserves for you. That way files can belong to root or to the
+# dongle's user, without real root rights on this computer.
+as_fake_root() {
+	unshare --map-auto --map-root-user --setuid 0 --setgid 0 "$@"
+}
+
+# Write a file that belongs to root into the new root filesystem. The contents
+# come from standard input.
+# Usage: ... | write_rootfs_file MODE PATH
+write_rootfs_file() {
+	local mode=$1
+	local path=$2
+
+	install -D -m "$mode" /dev/stdin "$rootfs_dir/$path"
+}
+
+# Run a debugfs command. debugfs looks into a filesystem image without mounting
+# it, which would need root.
+# Usage: look_into IMAGE COMMAND
+look_into() {
+	debugfs -R "$2" "$1" 2> /dev/null
+}
+
+# Delete the work directory when the script ends, also after an error. If there
+# are no images then, delete the directory for them as well.
+clean_up() {
+	if [ -d "$work_dir" ]; then
+		as_fake_root rm -rf "$work_dir"
+	fi
+	if [ -d "$images_dir" ] && [ ! -e "$images_dir/SHA256SUMS" ]; then
+		rm -rf "$images_dir"
+	fi
+}
+
+
+# ------------------------------------------------------------------------------
+# Read and check the settings
+# ------------------------------------------------------------------------------
+
+setting_names=(
+	WIFI_NAME WIFI_PASSWORD WIFI_COUNTRY
+	STATIC_IP GATEWAY DNS_SERVER
+	DONGLE_HOSTNAME TIMEZONE SSH_HOST_KEY EXTRA_KERNEL_CMDLINE
+	KERNEL_TARBALL ROOTFS_TARBALL
+)
+
+read_settings() {
+	local name
+
+	if [ ! -f "$config_file" ]; then
+		die "$config_file does not exist. Copy dongle.conf.example to dongle.conf and fill it in"
+	fi
+
+	# It holds the Wi-Fi password, so nobody else should be able to read it.
+	chmod 600 "$config_file"
+
+	# Find spelling mistakes in the names. Otherwise such a line would do nothing.
+	for name in $(sed -nE 's/^[[:space:]]*([A-Za-z_0-9]+)=.*/\1/p' "$config_file"); do
+		if [[ " ${setting_names[*]} " != *" $name "* ]]; then
+			die "unknown setting in $config_file: $name"
+		fi
+	done
+
+	# Settings that are not in the file are empty. The file itself is shell code
+	# that sets these variables.
+	for name in "${setting_names[@]}"; do
+		printf -v "$name" '%s' ''
+	done
+	# shellcheck source=/dev/null
+	source "$config_file"
+
+	DONGLE_HOSTNAME=${DONGLE_HOSTNAME:-dongle}
+	TIMEZONE=${TIMEZONE:-Etc/UTC}
+	DNS_SERVER=${DNS_SERVER:-$GATEWAY}
+
+	# Paths may start with ~, for your home directory.
+	SSH_HOST_KEY=${SSH_HOST_KEY/#\~/$HOME}
+	KERNEL_TARBALL=${KERNEL_TARBALL/#\~/$HOME}
+	ROOTFS_TARBALL=${ROOTFS_TARBALL/#\~/$HOME}
+}
+
+# Stop if a setting has a value we do not expect. Empty values are fine.
+# Usage: check_setting NAME PATTERN EXPLANATION
+check_setting() {
+	local name=$1
+	local pattern=$2
+	local explanation=$3
+	local value=${!name}        # the value of the variable whose name is in $name
+	local LC_ALL=C              # ranges such as a-z depend on the language otherwise
+
+	if [ -n "$value" ] && [[ ! $value =~ ^($pattern)$ ]]; then
+		die "$name in $config_file: $explanation"
+	fi
+}
+
+check_settings() {
+	local number='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'        # 0 to 255
+	local ip_address="$number\.$number\.$number\.$number"
+
+	if [ -z "$WIFI_NAME" ]; then
+		die "WIFI_NAME in $config_file is empty"
+	fi
+	if [ "$(printf '%s' "$WIFI_NAME" | wc -c)" -gt 32 ]; then
+		die "WIFI_NAME in $config_file: Wi-Fi names have at most 32 characters"
+	fi
+
+	check_setting WIFI_NAME '[^[:cntrl:]]+' "must be one line of normal characters"
+	check_setting WIFI_PASSWORD '[ -~]{8,63}' "must have 8 to 63 characters, without accents or emoji"
+	check_setting WIFI_COUNTRY '[A-Z][A-Z]' "must be two capital letters, such as IN"
+	check_setting STATIC_IP "$ip_address/([89]|[12][0-9]|30)" "must look like 192.168.1.50/24"
+	check_setting GATEWAY "$ip_address" "must look like 192.168.1.1"
+	check_setting DNS_SERVER "$ip_address" "must look like 192.168.1.1"
+	check_setting DONGLE_HOSTNAME '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?' "only a-z, 0-9 and - are allowed"
+	check_setting TIMEZONE '[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*' "must look like Asia/Kolkata"
+	check_setting EXTRA_KERNEL_CMDLINE '[ -~]+' "must be one line of normal characters"
+
+	if [ -n "$STATIC_IP" ] && [ -z "$GATEWAY" ]; then
+		die "STATIC_IP also needs GATEWAY, the address of your router"
+	fi
+	if [ -z "$WIFI_PASSWORD" ]; then
+		echo "WARNING: WIFI_PASSWORD is empty, so '$WIFI_NAME' must be an open network"
+	fi
+}
+
+check_programs() {
+	local program
+
+	for program in unshare tar mke2fs e2fsck resize2fs dumpe2fs debugfs ssh-keygen; do
+		if ! command -v "$program" > /dev/null; then
+			die "this program is missing on your computer: $program"
+		fi
+	done
+
+	if ! as_fake_root true; then
+		die "user namespaces do not work here. Does /etc/subuid have a line for $(id -un)?"
+	fi
+}
+
+
+# ------------------------------------------------------------------------------
+# SSH keys
+# ------------------------------------------------------------------------------
+
+# Ask which of your public keys may log in to the dongle. The private keys stay
+# on this computer, and this script never reads them.
+# The result is the file authorized_keys in work_dir.
+choose_login_keys() {
+	local authorized_keys=$work_dir/authorized_keys
+	local public_key
+
+	headline "SSH keys that may log in as $dongle_user"
+	: > "$authorized_keys"
+
+	for public_key in "$HOME"/.ssh/*.pub; do
+		# Skip if there is none, or if it is not really a public key.
+		if ! ssh-keygen -l -f "$public_key" > /dev/null 2>&1; then
+			continue
+		fi
+		if ask "Copy $(basename "$public_key") to the dongle?"; then
+			cat "$public_key" >> "$authorized_keys"
+			echo >> "$authorized_keys"        # in case the file has no newline at the end
+		fi
+	done
+
+	if [ ! -s "$authorized_keys" ]; then
+		echo "WARNING: no key chosen, so you cannot log in over SSH at first. Log in over the"
+		echo "USB serial port instead (picocom /dev/ttyACM0) and run: passwd $dongle_user"
+	fi
+}
+
+# Take the dongle's own SSH key from SSH_HOST_KEY, or make a new one.
+# The result is the file ssh_host_ed25519_key in work_dir.
+prepare_host_key() {
+	local host_key=$work_dir/ssh_host_ed25519_key
+
+	headline "The dongle's SSH identity"
+
+	if [ -n "$SSH_HOST_KEY" ]; then
+		[ -f "$SSH_HOST_KEY" ] || die "SSH_HOST_KEY: $SSH_HOST_KEY does not exist"
+		install -m 600 "$SSH_HOST_KEY" "$host_key"
+		echo "Using $SSH_HOST_KEY"
+	else
+		ssh-keygen -q -t ed25519 -N '' -C "$DONGLE_HOSTNAME" -f "$host_key"
+		echo "Made a new one"
+	fi
+
+	# Calculate the public key from the private one, so the two always fit. The
+	# empty password (-P '') makes this fail for a key that has a password, which
+	# the dongle could not use.
+	if ! ssh-keygen -y -P '' -f "$host_key" > "$host_key.pub" 2> /dev/null; then
+		die "SSH_HOST_KEY must be a private key without a password"
+	fi
+	if [[ $(cat "$host_key.pub") != ssh-ed25519\ * ]]; then
+		die "SSH_HOST_KEY must be an ed25519 key"
+	fi
+	ssh-keygen -l -f "$host_key.pub"
+}
+
+
+# ------------------------------------------------------------------------------
+# Find the kernel and the root filesystem
+# ------------------------------------------------------------------------------
+
+# Set KERNEL_TARBALL and ROOTFS_TARBALL, if the config file does not.
+find_tarballs() {
+	headline "Kernel and root filesystem"
+
+	if [ -z "$KERNEL_TARBALL" ]; then
+		get_latest_build MSM8916-linux 'linux-*.tar.gz'
+		KERNEL_TARBALL=$latest_tarball
+	fi
+	if [ -z "$ROOTFS_TARBALL" ]; then
+		get_latest_build MSM8916-rootfs 'rootfs-*.tar.gz'
+		ROOTFS_TARBALL=$latest_tarball
+	fi
+
+	[ -f "$KERNEL_TARBALL" ] || die "KERNEL_TARBALL: $KERNEL_TARBALL does not exist"
+	[ -f "$ROOTFS_TARBALL" ] || die "ROOTFS_TARBALL: $ROOTFS_TARBALL does not exist"
+	echo "Kernel:          $KERNEL_TARBALL"
+	echo "Root filesystem: $ROOTFS_TARBALL"
+}
+
+# Find the latest successful build of a workflow. Download it, if you agree and
+# it is not here yet. The result is in the variable latest_tarball.
+# Usage: get_latest_build WORKFLOW TARBALL_PATTERN
+get_latest_build() {
+	local workflow=$1
+	local tarball_pattern=$2
+	local run_id
+	local run_number
+	local download_dir
+	local size_mb
+	local found_tarballs
+
+	if ! command -v gh > /dev/null; then
+		die "the GitHub program 'gh' is missing. Install it, or set KERNEL_TARBALL and ROOTFS_TARBALL"
+	fi
+
+	read -r run_id run_number < <(
+		gh run list --repo "$github_repo" --workflow "$workflow.yml" \
+			--status success --limit 1 \
+			--json databaseId,number --jq '.[] | "\(.databaseId) \(.number)"'
+	) || die "found no successful build of $workflow"
+	download_dir=$downloads_dir/$workflow-$run_number
+
+	if [ ! -d "$download_dir" ]; then
+		size_mb=$(
+			gh api "repos/$github_repo/actions/runs/$run_id/artifacts" \
+				--jq '[.artifacts[].size_in_bytes] | add / 1000000 | ceil'
+		)
+		if ! ask "Download $workflow build $run_number ($size_mb MB)?"; then
+			die "cannot continue without it. You can also set its path in $config_file"
+		fi
+
+		# The directory gets its final name when the download is complete.
+		mkdir -p "$downloads_dir"
+		rm -rf "$download_dir.partial"
+		gh run download "$run_id" --repo "$github_repo" --dir "$download_dir.partial"
+		mv "$download_dir.partial" "$download_dir"
+	fi
+
+	# The build is in a directory of its own in there.
+	found_tarballs=("$download_dir"/*/$tarball_pattern)
+	latest_tarball=${found_tarballs[0]}
+	[ -f "$latest_tarball" ] || die "there is no $tarball_pattern in $download_dir"
+
+	(
+		cd "$(dirname "$latest_tarball")"
+		sha256sum --check --quiet SHA256SUMS
+	) || die "the files in $download_dir are damaged. Delete that directory and try again"
+}
+
+
+# ------------------------------------------------------------------------------
+# Put the contents of the images together
+# ------------------------------------------------------------------------------
+
+unpack_tarballs() {
+	headline "Unpacking"
+	mkdir "$rootfs_dir"
+
+	# Debian. The kernel creates the files in /dev when it boots.
+	as_fake_root tar \
+		--directory="$rootfs_dir" \
+		--numeric-owner --same-owner --preserve-permissions \
+		--exclude='./dev/*' \
+		--extract --file="$ROOTFS_TARBALL"
+
+	# The kernel's modules go to the root filesystem, the rest to the boot partition.
+	as_fake_root tar \
+		--directory="$rootfs_dir" \
+		--numeric-owner --same-owner --preserve-permissions \
+		--extract --file="$KERNEL_TARBALL" \
+		usr/lib/modules
+	as_fake_root tar \
+		--directory="$work_dir" \
+		--numeric-owner --same-owner --preserve-permissions \
+		--extract --file="$KERNEL_TARBALL" \
+		boot
+
+	# The name of the only directory in there is the kernel's version.
+	kernel_version=$(ls "$rootfs_dir/usr/lib/modules")
+	if [ "$(wc -w <<< "$kernel_version")" != 1 ]; then
+		die "expected the modules of one kernel, found: $kernel_version"
+	fi
+	echo "Kernel version: $kernel_version"
+}
+
+# Tell the bootloader what to start.
+write_boot_config() {
+	local kernel=vmlinuz-$kernel_version
+	local device_tree=dtbs/qcom/$board-$kernel_version.dtb
+	local file
+
+	for file in "$kernel" "$device_tree"; do
+		[ -f "$boot_dir/$file" ] || die "the kernel tarball has no boot/$file"
+	done
+
+	install -d -m 755 "$boot_dir/extlinux"
+	install -m 644 /dev/stdin "$boot_dir/extlinux/extlinux.conf" <<-END
+		linux /$kernel
+		fdt /$device_tree
+		append $required_kernel_cmdline${EXTRA_KERNEL_CMDLINE:+ $EXTRA_KERNEL_CMDLINE}
+	END
+}
+
+# Put the settings from the config file into the root filesystem.
+write_system_settings() {
+	headline "Adding your settings"
+
+	write_hostname
+	write_timezone
+	write_wifi_connection | write_rootfs_file 600 \
+		etc/NetworkManager/system-connections/wifi.nmconnection
+	if [ -n "$WIFI_COUNTRY" ]; then
+		write_wifi_country
+	fi
+	write_ssh_keys
+}
+
+write_hostname() {
+	echo "$DONGLE_HOSTNAME" | write_rootfs_file 644 etc/hostname
+	sed -i "s/^127\.0\.1\.1.*/127.0.1.1 $DONGLE_HOSTNAME/" "$rootfs_dir/etc/hosts"
+}
+
+write_timezone() {
+	if [ ! -f "$rootfs_dir/usr/share/zoneinfo/$TIMEZONE" ]; then
+		die "TIMEZONE in $config_file: there is no time zone $TIMEZONE"
+	fi
+	ln -sfn "/usr/share/zoneinfo/$TIMEZONE" "$rootfs_dir/etc/localtime"
+}
+
+# Print the NetworkManager connection.
+write_wifi_connection() {
+	echo "[connection]"
+	echo "id=wifi"
+	echo "type=wifi"
+
+	echo
+	echo "[wifi]"
+	echo "mode=infrastructure"
+	# A semicolon would separate a list here, so it needs a backslash of its own.
+	echo "ssid=$(escape_connection_value "${WIFI_NAME//;/\\;}")"
+
+	if [ -n "$WIFI_PASSWORD" ]; then
+		echo
+		echo "[wifi-security]"
+		echo "key-mgmt=wpa-psk"
+		echo "psk=$(escape_connection_value "$WIFI_PASSWORD")"
+	fi
+
+	echo
+	echo "[ipv4]"
+	if [ -n "$STATIC_IP" ]; then
+		echo "method=manual"
+		echo "address1=$STATIC_IP,$GATEWAY"
+		echo "dns=$DNS_SERVER;"
+	else
+		echo "method=auto"
+	fi
+
+	echo
+	echo "[ipv6]"
+	echo "method=auto"
+}
+
+# In these files a backslash has a special meaning, and spaces at the start and
+# the end get lost. Write them in the way NetworkManager reads them correctly.
+# Usage: escape_connection_value TEXT
+escape_connection_value() {
+	printf '%s\n' "$1" | sed -e 's/\\/\\\\/g' -e 's/^ /\\s/' -e 's/ $/\\s/'
+}
+
+# Set the Wi-Fi country before NetworkManager starts. The kernel looks for the
+# list of countries before / is mounted and does not find it, so "iw reg reload"
+# makes it look again.
+write_wifi_country() {
+	local start_links=$rootfs_dir/usr/lib/systemd/system/NetworkManager.service.wants
+
+	write_rootfs_file 644 usr/lib/systemd/system/wifi-country.service <<-END
+		[Unit]
+		Description=Set the Wi-Fi country to $WIFI_COUNTRY
+		Before=NetworkManager.service
+
+		[Service]
+		Type=oneshot
+		RemainAfterExit=yes
+		ExecStart=/usr/sbin/iw reg reload
+		ExecStart=/usr/sbin/iw reg set $WIFI_COUNTRY
+	END
+
+	# In /usr/lib and not in /etc, because the first boot turns off units in /etc
+	# that the image's own list does not know.
+	install -d -m 755 "$start_links"
+	ln -sf ../wifi-country.service "$start_links/wifi-country.service"
+}
+
+write_ssh_keys() {
+	local user_ssh_dir=$rootfs_dir/home/$dongle_user/.ssh
+
+	write_rootfs_file 600 etc/ssh/ssh_host_ed25519_key < "$work_dir/ssh_host_ed25519_key"
+	write_rootfs_file 644 etc/ssh/ssh_host_ed25519_key.pub < "$work_dir/ssh_host_ed25519_key.pub"
+
+	# The home directory belongs to the dongle's user, whose id is 1000.
+	if [ -s "$work_dir/authorized_keys" ]; then
+		as_fake_root install -m 600 -o 1000 -g 1000 \
+			"$work_dir/authorized_keys" "$user_ssh_dir/authorized_keys"
+	fi
+}
+
+
+# ------------------------------------------------------------------------------
+# Make the images
+# ------------------------------------------------------------------------------
+
+# boot.img is as big as the partition, and laid out like the original one.
+make_boot_image() {
+	local image=$work_dir/boot.img
+
+	headline "Making boot.img"
+	truncate --size="$boot_partition_bytes" "$image"
+	as_fake_root mke2fs -q -F \
+		-t ext2 \
+		-b 4096 -I 256 -N 16384 -m 5 \
+		-O "none,${boot_filesystem_features// /,}" \
+		-E no_copy_xattrs \
+		-d "$boot_dir" \
+		"$image"
+}
+
+# debian-rootfs.img is only as big as its contents, so flashing it is faster.
+make_rootfs_image() {
+	local image=$work_dir/debian-rootfs.img
+	local content_mb
+	local block_count
+	local block_bytes=4096
+
+	headline "Making debian-rootfs.img"
+
+	# First make it too big, because it is not known yet how much space the
+	# filesystem needs for itself.
+	content_mb=$(as_fake_root du --summarize --block-size=1M "$rootfs_dir" | cut -f 1)
+	truncate --size="$((content_mb * 13 / 10 + 128))M" "$image"
+
+	# no_copy_xattrs: leave out the SELinux labels of this computer.
+	as_fake_root mke2fs -q -F \
+		-t ext4 \
+		-b "$block_bytes" -I 256 \
+		-O metadata_csum,64bit,^orphan_file,^metadata_csum_seed \
+		-E no_copy_xattrs \
+		-d "$rootfs_dir" \
+		"$image"
+
+	# Then shrink it as far as possible, and add some free space again.
+	check_filesystem_for_resize "$image"
+	resize2fs -M "$image" > /dev/null 2>&1
+	block_count=$(dumpe2fs -h "$image" 2> /dev/null | awk '/^Block count:/ { print $3 }')
+	block_count=$((block_count + rootfs_free_mb * 1024 * 1024 / block_bytes))
+	resize2fs "$image" "$block_count" > /dev/null 2>&1
+	truncate --size="$((block_count * block_bytes))" "$image"
+}
+
+# resize2fs wants a filesystem that was just checked. e2fsck's exit code 1 means
+# that it repaired something, which is fine.
+check_filesystem_for_resize() {
+	local exit_code=0
+
+	e2fsck -f -y "$1" > /dev/null 2>&1 || exit_code=$?
+	if [ "$exit_code" -gt 1 ]; then
+		die "e2fsck cannot repair $1"
+	fi
+}
+
+
+# ------------------------------------------------------------------------------
+# Check the images
+#
+# Every check calls "problem" for each thing that is wrong, and then goes on, so
+# you see all problems at once.
+# ------------------------------------------------------------------------------
+
+problem_count=0
+
+# Report a problem.
+problem() {
+	echo "PROBLEM: $*"
+	problem_count=$((problem_count + 1))
+}
+
+# Report a problem if a file is not in an image.
+# Usage: check_file_in IMAGE PATH
+check_file_in() {
+	if [[ $(look_into "$1" "stat \"$2\"") != Inode:* ]]; then
+		problem "$(basename "$1") lacks $2"
+	fi
+}
+
+check_images() {
+	headline "Checking the images"
+	check_boot_image "$work_dir/boot.img"
+	check_rootfs_image "$work_dir/debian-rootfs.img"
+
+	if [ "$problem_count" -gt 0 ]; then
+		die "found $problem_count problem(s)"
+	fi
+	echo "Both images are fine"
+}
+
+check_boot_image() {
+	local image=$1
+	local features
+	local file
+
+	e2fsck -f -n "$image" > /dev/null 2>&1 || problem "boot.img has a damaged filesystem"
+
+	features=$(dumpe2fs -h "$image" 2> /dev/null | sed -n 's/^Filesystem features: *//p')
+	if [ "$features" != "$boot_filesystem_features" ]; then
+		problem "boot.img has features the bootloader may not know: $features"
+	fi
+
+	if [ "$(stat --format=%s "$image")" != "$boot_partition_bytes" ]; then
+		problem "boot.img is not as big as the partition"
+	fi
+
+	# Are the files there that the bootloader is told to load?
+	for file in $(look_into "$image" 'cat /extlinux/extlinux.conf' | awk '$1 == "linux" || $1 == "fdt" { print $2 }'); do
+		check_file_in "$image" "$file"
+	done
+	check_file_in "$image" /extlinux/extlinux.conf
+}
+
+check_rootfs_image() {
+	local image=$1
+
+	e2fsck -f -n "$image" > /dev/null 2>&1 || problem "debian-rootfs.img has a damaged filesystem"
+
+	if [ "$(stat --format=%s "$image")" -gt "$rootfs_partition_bytes" ]; then
+		problem "debian-rootfs.img is bigger than the partition"
+	fi
+
+	check_file_in "$image" "/usr/lib/modules/$kernel_version/modules.dep"
+	check_file_in "$image" /usr/sbin/msm-firmware-loader.sh
+	check_file_in "$image" /etc/systemd/system/local-fs.target.wants/systemd-growfs-root.service
+	check_file_in "$image" /etc/NetworkManager/system-connections/wifi.nmconnection
+	check_file_in "$image" /etc/ssh/ssh_host_ed25519_key
+	if [ -s "$work_dir/authorized_keys" ]; then
+		check_file_in "$image" "/home/$dongle_user/.ssh/authorized_keys"
+	fi
+
+	# The "4" lets sudo run as root. It gets lost if files are copied carelessly.
+	if [[ ! $(look_into "$image" 'stat /usr/bin/sudo') =~ Mode:\ +04755 ]]; then
+		problem "sudo in debian-rootfs.img has the wrong mode"
+	fi
+}
+
+
+# ------------------------------------------------------------------------------
+# Finish
+# ------------------------------------------------------------------------------
+
+# Move the results out of the work directory, and say what to do with them.
+finish() {
+	local saved_host_key=$images_dir/ssh_host_ed25519_key
+
+	mv "$work_dir/boot.img" "$work_dir/debian-rootfs.img" "$images_dir/"
+	if [ -z "$SSH_HOST_KEY" ]; then
+		cp "$work_dir/ssh_host_ed25519_key" "$saved_host_key"
+	fi
+	(
+		cd "$images_dir"
+		sha256sum boot.img debian-rootfs.img > SHA256SUMS
+	)
+
+	headline "Done: $images_dir"
+	(
+		cd "$images_dir"
+		du --apparent-size --block-size=1M boot.img debian-rootfs.img | awk '{ print $2 ": " $1 " MB" }'
+		cat SHA256SUMS
+	)
+
+	if [ -z "$SSH_HOST_KEY" ]; then
+		headline "Keep the dongle's SSH identity"
+		echo "This build made a new one. If you use it again for the next build, your computer"
+		echo "will not warn you that the dongle's identity has changed. Copy it to a safe place:"
+		echo
+		echo "  cp $saved_host_key ~/.ssh/dongle_host_key"
+		echo
+		echo "and write this in $config_file:"
+		echo
+		echo "  SSH_HOST_KEY='~/.ssh/dongle_host_key'"
+	fi
+
+	headline "To flash, with the dongle in EDL mode"
+	echo "This replaces the system on the dongle, and everything that is stored on it."
+	echo
+	echo "  cd $images_dir"
+	echo "  edl w boot boot.img"
+	echo "  edl w rootfs debian-rootfs.img"
+	echo "  edl reset"
+}
+
+
+# ------------------------------------------------------------------------------
+# Start here
+# ------------------------------------------------------------------------------
+
+read_settings
+check_settings
+check_programs
+
+trap clean_up EXIT
+mkdir -p "$work_dir"
+
+choose_login_keys
+prepare_host_key
+find_tarballs
+
+unpack_tarballs
+write_boot_config
+write_system_settings
+
+make_boot_image
+make_rootfs_image
+check_images
+finish

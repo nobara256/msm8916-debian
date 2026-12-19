@@ -1,0 +1,55 @@
+# Debian packages on top of the minbase variant, installed without recommends.
+# The kernel and its modules come from the MSM8916-linux build, the firmware blobs from the stick itself.
+
+# base
+systemd
+systemd-sysv
+udev
+dbus
+dbus-user-session
+kmod
+# lets users ping (ping_group_range): trixie's ping has no file capability
+linux-sysctl-defaults
+sudo
+tzdata
+ca-certificates
+bash-completion
+ncurses-bin
+procps
+psmisc
+less
+nano
+vim-tiny
+e2fsprogs
+fdisk
+
+# network
+network-manager
+wpasupplicant
+wireless-regdb
+openssh-server
+systemd-timesyncd
+iproute2
+iputils-ping
+iw
+curl
+rsync
+qrtr-tools
+
+# tools
+btop
+htop
+tmux
+usbutils
+evtest
+gpiod
+
+# Bluetooth audio receiver
+bluez
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+libspa-0.2-bluetooth
+pulseaudio-utils
+rtkit

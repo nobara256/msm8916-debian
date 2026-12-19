@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Overlay for msm8916-hmuf02-v5.dts: lets Linux read the voltage on the battery pads.
+ * The driver has no scaling for this channel, so it is raw only.
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/iio/qcom,spmi-vadc.h>
+
+&pm8916_vadc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@6 {
+		reg = <VADC_VBAT_SNS>;
+		qcom,pre-scaling = <1 3>;
+	};
+};

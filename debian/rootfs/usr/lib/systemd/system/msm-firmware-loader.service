@@ -1,0 +1,15 @@
+[Unit]
+Description=MSM firmware loader
+DefaultDependencies=no
+Before=systemd-udevd.service sysinit.target
+RequiresMountsFor=/usr/sbin
+
+[Service]
+Type=oneshot
+# stay "active" after the run: otherwise systemd starts it again later in boot,
+# and the script unloads and reloads the Wi-Fi drivers a second time
+RemainAfterExit=yes
+ExecStart=/usr/sbin/msm-firmware-loader.sh
+
+[Install]
+WantedBy=sysinit.target

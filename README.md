@@ -1,0 +1,263 @@
+# msm8916-debian
+
+Debian 13 and a current Linux kernel for cheap 4G modem sticks with Qualcomm's MSM8916 chip. GitHub builds the
+kernel and the system, a script on your computer adds your settings, and you flash two images.
+
+[![Kernel build](https://github.com/nobara256/msm8916-debian/actions/workflows/MSM8916-linux.yml/badge.svg)](https://github.com/nobara256/msm8916-debian/actions/workflows/MSM8916-linux.yml)
+[![Rootfs build](https://github.com/nobara256/msm8916-debian/actions/workflows/MSM8916-rootfs.yml/badge.svg)](https://github.com/nobara256/msm8916-debian/actions/workflows/MSM8916-rootfs.yml)
+
+| | |
+|---|---|
+| **Board** | HMUF02, sold as a "4G WiFi dongle" (512 MB RAM, 4 GB eMMC) |
+| **System** | Debian 13 "trixie", arm64, 271 packages |
+| **Kernel** | 7.3.9, from [msm8916-mainline/linux](https://github.com/msm8916-mainline/linux) |
+| **Start-up** | about 12 seconds |
+| **In use when idle** | about 100 MB of RAM and 280 MB of storage |
+
+**Contents:** [What works](#what-works) · [Quick start](#quick-start) · [Settings](#settings) ·
+[Using the dongle](#using-the-dongle) · [If something goes wrong](#if-something-goes-wrong) ·
+[How it works](#how-it-works) · [Changing things](#changing-things)
+
+## What works
+
+| Feature | State | Notes |
+|---|:---:|---|
+| Wi-Fi | ✅ | 2.4 GHz. May reconnect now and then, which takes about a second |
+| SSH | ✅ | With your key from the first boot |
+| USB serial console | ✅ | Works without Wi-Fi |
+| Bluetooth | ✅ | The adapter is detected; BlueZ and PipeWire are installed for audio |
+| Battery voltage | ⚠️ | Raw values only |
+| USB network | ⚠️ | Set up with a link-local address, not tested much |
+| 4G modem, SIM | ❌ | Turned off in the device tree, to free memory |
+| Video decoder | ❌ | Turned off in the device tree, to free memory |
+
+## Quick start
+
+> [!WARNING]
+> Flashing replaces everything in the `boot` and `rootfs` partitions. Make the backup in step 3 first.
+
+### What you need
+
+- **An HMUF02 stick** that already has the [lk1st](https://github.com/msm8916-mainline/lk2nd) bootloader, a 64 MB
+  partition named `boot` and a partition named `rootfs`. This project does not install the bootloader or change the
+  partitions.
+- **A Linux computer** with `e2fsprogs`, `util-linux`, the OpenSSH client and [`gh`](https://cli.github.com), logged in
+  to GitHub. No root, no QEMU.
+- **[`edl`](https://github.com/bkerler/edl)** to write to the stick in Qualcomm's emergency download mode (EDL).
+
+### 1. Enter your settings
+
+```bash
+git clone https://github.com/nobara256/msm8916-debian.git
+cd msm8916-debian
+cp dongle.conf.example dongle.conf
+nano dongle.conf
+```
+
+Your Wi-Fi name and password are enough. [Settings](#settings) lists the rest.
+
+### 2. Build the images
+
+```bash
+scripts/make-edl-images.sh
+```
+
+It asks which of your SSH keys may log in, and asks again before it downloads the latest builds (about 120 MB). The
+images are ready a few seconds after that, in `out/images/<date>-<time>/`.
+
+> [!CAUTION]
+> The images and `dongle.conf` contain your Wi-Fi password, and the images also the dongle's private SSH key. Git
+> ignores them. Never publish them.
+
+### 3. Make a backup
+
+Put the stick in EDL mode and connect it. `lsusb` then shows `05c6:9008`.
+
+```bash
+edl r boot   backup-boot.img
+edl r rootfs backup-rootfs.img
+```
+
+### 4. Flash
+
+The script prints these commands with the right directory:
+
+```bash
+cd out/images/<date>-<time>
+edl w boot   boot.img
+edl w rootfs debian-rootfs.img
+edl reset
+```
+
+### 5. Log in
+
+Give the first start a minute. Find the stick's address on your router's settings page, then:
+
+```bash
+ssh debian@<address>
+```
+
+The first login asks you to choose a password.
+
+## Settings
+
+All of them are in `dongle.conf`, and [`dongle.conf.example`](dongle.conf.example) explains each one. Only `WIFI_NAME`
+is required.
+
+| Setting | Example | If empty |
+|---|---|---|
+| `WIFI_NAME` | `'MyWiFi'` | *required* |
+| `WIFI_PASSWORD` | `'correct horse'` | open network |
+| `WIFI_COUNTRY` | `'IN'` | channels that are allowed everywhere |
+| `STATIC_IP` | `'192.168.1.50/24'` | the router chooses the address |
+| `GATEWAY` | `'192.168.1.1'` | *required with `STATIC_IP`* |
+| `DNS_SERVER` | `'1.1.1.1'` | the gateway; used only with `STATIC_IP` |
+| `DONGLE_HOSTNAME` | `'dongle'` | `dongle` |
+| `TIMEZONE` | `'Asia/Kolkata'` | UTC |
+| `SSH_HOST_KEY` | `'~/.ssh/dongle_host_key'` | a new SSH identity for every build |
+| `EXTRA_KERNEL_CMDLINE` | `'quiet'` | nothing extra |
+| `KERNEL_TARBALL`, `ROOTFS_TARBALL` | `'~/Downloads/linux-….tar.gz'` | the latest GitHub builds |
+
+> [!TIP]
+> Keep the `ssh_host_ed25519_key` of your first build and set `SSH_HOST_KEY` to it. Otherwise your computer warns you
+> about a changed identity after every flash.
+
+## Using the dongle
+
+**Accounts**
+
+| User | Login | Rights |
+|---|---|---|
+| `debian` | SSH key; also a password, once you have set one | `sudo` without a password |
+| `root` | automatically, on the serial consoles only | everything |
+
+> [!IMPORTANT]
+> Anyone who can plug the stick into a computer gets a root shell over USB serial.
+
+**USB serial console.** Plug the stick into a computer. This works without Wi-Fi:
+
+```bash
+picocom /dev/ttyACM0        # Ctrl-A, then Ctrl-X, to leave
+```
+
+**Installing software.** The daily package list downloads are off, because they are heavy for this device. Run
+`sudo apt update` before `sudo apt install`.
+
+**Good to know**
+
+- `/` grows to fill its partition at the first start.
+- A hardware watchdog restarts the stick if the system hangs for 30 seconds.
+- Logs may take up to 64 MB, and are written to storage every 15 seconds.
+
+## If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| Not on the Wi-Fi | Open the USB serial console and run `nmcli device` and `journalctl -b -u NetworkManager` |
+| SSH refuses your key | On the serial console: `passwd debian`, then log in with that password |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | Expected after flashing with a new identity: `ssh-keygen -R <address>` |
+| Does not start at all | Flash the last `boot.img` that worked, or your backup. There is no fallback kernel on the stick |
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph github [GitHub Actions]
+        K[build-kernel.sh]
+        R[build-debian-rootfs.sh]
+    end
+    subgraph computer [Your computer]
+        C[dongle.conf] --> M[make-edl-images.sh]
+    end
+    K -- kernel, modules --> M
+    R -- Debian --> M
+    M --> B[boot.img]
+    M --> D[debian-rootfs.img]
+    B -- EDL --> S[(Dongle)]
+    D -- EDL --> S
+```
+
+The GitHub builds are public, so they contain nothing personal. Your settings are added on your own computer. The Wi-Fi
+firmware is Qualcomm's and not part of this project: the stick loads it from its own `modem` and `persist` partitions,
+which flashing does not touch.
+
+### Files
+
+```
+msm8916-debian
+├── dongle.conf.example            settings, to copy to dongle.conf
+├── debian
+│   ├── packages-list              packages to install
+│   └── rootfs/                    files copied to / as they are
+├── kernel
+│   ├── config/linux-X.Y.config    kernel configuration, one for each major.minor version
+│   ├── dts/<board>.dts            device tree: what hardware the board has
+│   ├── dts/overlays/<board>/      small changes to it, merged in by the build
+│   └── stable/SHA256SUMS          checksums of kernel.org's stable patches
+├── scripts
+│   ├── build-kernel.sh            fetch → patch → configure → dtb → compile → package
+│   ├── build-debian-rootfs.sh     build → verify → package
+│   └── make-edl-images.sh         builds the two images on your computer
+└── .github/workflows              run the two build scripts on GitHub
+```
+
+Every script starts with a description, followed by its settings. They are meant to be read.
+
+## Changing things
+
+Fork this repository to run your own builds, and set `github_repo` in `scripts/make-edl-images.sh` to your fork.
+
+```bash
+gh workflow run MSM8916-linux       # kernel, about 15 minutes
+gh workflow run MSM8916-rootfs      # Debian, about 1 minute
+```
+
+<details>
+<summary><b>Add a package or a file to the system</b></summary>
+
+Add the package's name to `debian/packages-list`. Put files into `debian/rootfs/` under the path they have on the
+dongle: `debian/rootfs/etc/example.conf` becomes `/etc/example.conf`.
+
+To start a service at boot, add it to `enabled_units` in `scripts/build-debian-rootfs.sh`. Other units are turned off on
+the first start, unless their package enables them.
+</details>
+
+<details>
+<summary><b>Update to a new kernel patch release, such as 7.3.10</b></summary>
+
+1. Find the line for `patch-7.3.10.xz` in <https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc> and add it to
+   `kernel/stable/SHA256SUMS`.
+2. Run the kernel workflow with `stable_version` set to `7.3.10`.
+
+The configuration stays the same within a major.minor version.
+</details>
+
+<details>
+<summary><b>Move to a new kernel version, such as 7.4</b></summary>
+
+1. Copy the closest configuration to `kernel/config/linux-7.4.config`.
+2. In a checkout of that kernel, run `make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig` on it and review
+   the changes.
+3. Run the kernel workflow with the new `kernel_ref`. Use a commit id rather than a `wip/` branch, because those change.
+</details>
+
+<details>
+<summary><b>Change the device tree</b></summary>
+
+Leave the board's `.dts` alone and add an overlay with only the change:
+`kernel/dts/overlays/<board>/<target>.dtso`. [`battery.dtso`](kernel/dts/overlays/msm8916-hmuf02-v5/battery.dtso) is an
+example. The build merges all of a board's overlays into one `.dtb`. Delete an overlay to undo its change.
+</details>
+
+<details>
+<summary><b>Add another board</b></summary>
+
+1. Add its device tree as `kernel/dts/<board>.dts`. The kernel build includes every board in that folder.
+2. Set `board` and the partition sizes at the top of `scripts/make-edl-images.sh`.
+</details>
+
+## Credits
+
+- [msm8916-mainline](https://github.com/msm8916-mainline) for the kernel and the lk1st/lk2nd bootloader
+- [postmarketOS](https://postmarketos.org) for the firmware loader and the base of the 6.12 kernel configuration
+- [OpenStick](https://github.com/OpenStick) for bringing Debian to these sticks

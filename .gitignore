@@ -1,0 +1,7 @@
+/linux/
+/out/
+
+# Secrets: the Wi-Fi password, the dongle's SSH host key, and images that hold both
+/dongle.conf
+ssh_host_*
+*.img

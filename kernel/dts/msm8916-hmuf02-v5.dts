@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * HMUF02 4G Modem Stick, "v5": headless variant.
+ * UZ801 v3 base with HMUF02 GPIOs; modem and Venus disabled to free RAM.
+ */
+
+/dts-v1/;
+
+#include "msm8916-ufi.dtsi"
+
+/ {
+	model = "HMUF02 4G Modem Stick";
+	compatible = "yiming,uz801-v3", "qcom,msm8916";
+
+	leds {
+		esim1-en {
+			label = "esim1_en";
+			gpios = <&tlmm 119 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		esim2-en {
+			label = "esim2_en";
+			gpios = <&tlmm 14 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		esim3-en {
+			label = "esim3_en";
+			gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		sim-hotplug {
+			label = "sim_hotplug";
+			gpios = <&tlmm 114 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+};
+
+&button_restart {
+	gpios = <&tlmm 37 GPIO_ACTIVE_LOW>;
+};
+
+&led_r {
+	gpios = <&tlmm 72 GPIO_ACTIVE_HIGH>;
+	default-state = "off";
+	linux,default-trigger = "heartbeat";
+};
+
+&led_g {
+	gpios = <&tlmm 71 GPIO_ACTIVE_HIGH>;
+};
+
+&led_b {
+	gpios = <&tlmm 73 GPIO_ACTIVE_HIGH>;
+};
+
+&button_default {
+	pins = "gpio37";
+	bias-pull-up;
+};
+
+&gpio_leds_default {
+	pins = "gpio71", "gpio72", "gpio73", "gpio114", "gpio119", "gpio14", "gpio12";
+};
+
+/* Modem off */
+&bam_dmux_dma {
+	status = "disabled";
+};
+
+&mba_mem {
+	status = "disabled";
+};
+
+&mpss {
+	status = "disabled";
+};
+
+&mpss_mem {
+	status = "disabled";
+};
+
+/* Video decoder off */
+&venus {
+	status = "disabled";
+};
+
+&venus_mem {
+	status = "disabled";
+};

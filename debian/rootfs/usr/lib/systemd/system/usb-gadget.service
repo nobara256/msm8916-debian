@@ -1,0 +1,13 @@
+[Unit]
+Description=USB gadget: network (NCM) and serial (ACM)
+Requires=sys-kernel-config.mount
+After=sys-kernel-config.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/usb-gadget start
+ExecStop=/usr/sbin/usb-gadget stop
+
+[Install]
+WantedBy=usb-gadget.target

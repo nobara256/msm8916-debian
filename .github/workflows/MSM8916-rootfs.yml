@@ -1,0 +1,50 @@
+name: MSM8916-rootfs
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: Distribution to build
+        type: choice
+        options: [debian]
+        default: debian
+      release:
+        description: Release codename, such as trixie for Debian
+        default: trixie
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # native arm64 runner, so package scripts run without QEMU
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    container:
+      image: debian:${{ inputs.release }}
+      # to mount /proc, /sys and /dev inside the new rootfs for package scripts
+      options: --privileged
+    env:
+      DEBIAN_RELEASE: ${{ inputs.release }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends mmdebstrap pigz tar ca-certificates
+      - name: Build rootfs
+        run: scripts/build-${{ inputs.distro }}-rootfs.sh build
+      - name: Verify rootfs
+        run: scripts/build-${{ inputs.distro }}-rootfs.sh verify
+      - name: Package
+        run: scripts/build-${{ inputs.distro }}-rootfs.sh package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MSM8916-rootfs-${{ inputs.distro }}-${{ github.run_number }}
+          path: out/dist/
+          if-no-files-found: error
+          compression-level: 0

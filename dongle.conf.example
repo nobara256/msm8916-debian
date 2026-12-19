@@ -1,0 +1,75 @@
+# Settings for your dongle. They go into the images that make-edl-images.sh builds.
+#
+#   1. Copy this file:     cp dongle.conf.example dongle.conf
+#   2. Edit the copy:      nano dongle.conf
+#   3. Build the images:   scripts/make-edl-images.sh
+#
+# Your copy holds your Wi-Fi password. Git ignores it, so it is never published.
+#
+# Write values between single quotes, without spaces around the "=". To leave a
+# setting out, keep it empty: ''. If a value itself contains a single quote, write
+# that quote as '\''
+
+
+# ------------------------------------------------------------------------------
+# Wi-Fi
+# ------------------------------------------------------------------------------
+
+WIFI_NAME=''
+
+# 8 to 63 characters. Empty means an open network without a password.
+WIFI_PASSWORD=''
+
+# Your country's two-letter code, such as 'IN', 'DE' or 'US'. It sets which Wi-Fi
+# channels may be used. Empty: the dongle uses settings that are safe everywhere.
+WIFI_COUNTRY=''
+
+
+# ------------------------------------------------------------------------------
+# IP address
+#
+# Empty: the router gives the dongle an address (DHCP). That always works.
+#
+# A fixed address must belong to your router's network, and must be outside the
+# range it gives out by itself. The router's settings page shows that range.
+# ------------------------------------------------------------------------------
+
+# With the size of the network at the end, which is /24 for nearly every home
+# router: '192.168.1.50/24'
+STATIC_IP=''
+
+# The router's address, such as '192.168.1.1'. Needed with STATIC_IP.
+GATEWAY=''
+
+# Empty: use the router.
+DNS_SERVER=''
+
+
+# ------------------------------------------------------------------------------
+# System
+# ------------------------------------------------------------------------------
+
+# The name in the prompt (debian@dongle) and on the network
+DONGLE_HOSTNAME='dongle'
+
+# Such as 'Asia/Kolkata' or 'Europe/Berlin'. "timedatectl list-timezones" shows all.
+TIMEZONE='Etc/UTC'
+
+# The dongle's SSH identity, which your computer remembers. Empty: every build
+# makes a new one, and your computer warns you after flashing it. To avoid that,
+# keep the key file of one build, and write its path here.
+SSH_HOST_KEY=''
+
+# More options for the kernel, separated by spaces. The ones it needs to boot are
+# always there.
+EXTRA_KERNEL_CMDLINE=''
+
+
+# ------------------------------------------------------------------------------
+# What to build from
+# ------------------------------------------------------------------------------
+
+# Paths of the tarballs from the MSM8916-linux and MSM8916-rootfs workflows.
+# Empty: use the latest successful builds. The script asks before downloading.
+KERNEL_TARBALL=''
+ROOTFS_TARBALL=''

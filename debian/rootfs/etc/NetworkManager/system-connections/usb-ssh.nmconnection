@@ -1,0 +1,16 @@
+[connection]
+id=usb-ssh
+uuid=d11217b6-ebd3-4c17-aa66-7ef6215a465c
+type=ethernet
+interface-name=usb0
+
+[ethernet]
+
+[ipv4]
+method=disabled
+
+[ipv6]
+addr-gen-mode=eui64
+method=link-local
+
+[proxy]
