@@ -262,7 +262,7 @@ Fork this repository to run your own builds, and set `github_repo` in `scripts/m
 
 | Workflow | Script | Download | Time |
 |---|---|---|---|
-| `kernel` | `build-kernel.sh` | `kernel-7.3.9-msm8916` | 15 minutes |
+| `kernel` | `build-kernel.sh` | `kernel-<version>-msm8916` | 15 minutes |
 | `debian-rootfs` | `build-debian-rootfs.sh` | `debian-rootfs` | 1 minute |
 | `lk1st-bootloader` | `build-lk1st-bootloader.sh` | `lk1st-bootloader` | 1 minute |
 
