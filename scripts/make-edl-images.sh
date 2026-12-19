@@ -423,11 +423,15 @@ write_boot_config() {
 		[ -f "$boot_dir/$file" ] || die "the kernel tarball has no boot/$file"
 	done
 
+	# lk1st 23.1 and later only accept entries that have a label. Older versions
+	# ignore the first two lines.
 	install -d -m 755 "$boot_dir/extlinux"
 	install -m 644 /dev/stdin "$boot_dir/extlinux/extlinux.conf" <<-END
-		linux /$kernel
-		fdt /$device_tree
-		append $required_kernel_cmdline${EXTRA_KERNEL_CMDLINE:+ $EXTRA_KERNEL_CMDLINE}
+		default debian
+		label debian
+		    linux /$kernel
+		    fdt /$device_tree
+		    append $required_kernel_cmdline${EXTRA_KERNEL_CMDLINE:+ $EXTRA_KERNEL_CMDLINE}
 	END
 }
 
@@ -654,6 +658,10 @@ check_boot_image() {
 		check_file_in "$image" "$file"
 	done
 	check_file_in "$image" /extlinux/extlinux.conf
+
+	if ! look_into "$image" 'cat /extlinux/extlinux.conf' | grep -q '^label '; then
+		problem "extlinux.conf has no label, which new bootloaders refuse"
+	fi
 }
 
 check_rootfs_image() {
