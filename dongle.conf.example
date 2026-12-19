@@ -69,7 +69,7 @@ EXTRA_KERNEL_CMDLINE=''
 # What to build from
 # ------------------------------------------------------------------------------
 
-# Paths of the tarballs from the MSM8916-linux and MSM8916-rootfs workflows.
+# Paths of the tarballs from the kernel and debian-rootfs workflows.
 # Empty: use the latest successful builds. The script asks before downloading.
 KERNEL_TARBALL=''
 ROOTFS_TARBALL=''

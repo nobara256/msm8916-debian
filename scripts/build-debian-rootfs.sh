@@ -10,7 +10,7 @@
 #   verify      Check the result. Lists every problem it finds.
 #   package     Put it into one tarball.
 #
-# The results are in out/dist/. The MSM8916-rootfs workflow on GitHub runs these
+# The results are in out/dist/. The debian-rootfs workflow on GitHub runs these
 # same steps, as root in a Debian arm64 container. It has to be arm64, because
 # the packages' install scripts run programs of the new system.
 #
@@ -742,7 +742,7 @@ check_setting DONGLE_USER '[a-z][a-z0-9-]{0,31}'
 check_setting DONGLE_HOSTNAME '[a-z0-9-]{1,63}'
 
 if [ "$(uname -m)" != aarch64 ] || [ "$(id -u)" != 0 ]; then
-	die "run this as root on an arm64 machine, as the MSM8916-rootfs workflow does"
+	die "run this as root on an arm64 machine, as the debian-rootfs workflow does"
 fi
 
 case ${1:-} in

@@ -1,0 +1,58 @@
+# Builds the Debian root filesystem: the packages from debian/packages-list, the
+# files from debian/rootfs/ and the basic settings, in about 1 minute.
+#
+# Download "debian-rootfs" has one tarball, lists of its packages and services,
+# and checksums. It contains nothing personal and no kernel.
+# scripts/make-edl-images.sh downloads it and adds both.
+#
+# All the work is done by scripts/build-debian-rootfs.sh.
+
+name: debian-rootfs
+run-name: Debian ${{ inputs.release }} root filesystem
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Code name of the Debian release, such as trixie"
+        default: trixie
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the root filesystem
+    # A native arm64 machine, so the packages' install scripts run without QEMU.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    container:
+      image: debian:${{ inputs.release }}
+      # To mount /proc, /sys and /dev in the new system for the install scripts.
+      options: --privileged
+    env:
+      DEBIAN_RELEASE: ${{ inputs.release }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Get this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends mmdebstrap pigz tar ca-certificates
+      - name: Install Debian and set it up
+        run: scripts/build-debian-rootfs.sh build
+      - name: Check the result
+        run: scripts/build-debian-rootfs.sh verify
+      - name: Package it
+        run: scripts/build-debian-rootfs.sh package
+      - name: Upload the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debian-rootfs
+          path: out/dist/
+          if-no-files-found: error
+          compression-level: 0

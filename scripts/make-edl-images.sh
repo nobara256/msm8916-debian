@@ -313,11 +313,11 @@ find_tarballs() {
 	headline "Kernel and root filesystem"
 
 	if [ -z "$KERNEL_TARBALL" ]; then
-		get_latest_build MSM8916-linux 'linux-*.tar.gz'
+		get_latest_build kernel 'linux-*.tar.gz'
 		KERNEL_TARBALL=$latest_tarball
 	fi
 	if [ -z "$ROOTFS_TARBALL" ]; then
-		get_latest_build MSM8916-rootfs 'rootfs-*.tar.gz'
+		get_latest_build debian-rootfs 'rootfs-*.tar.gz'
 		ROOTFS_TARBALL=$latest_tarball
 	fi
 

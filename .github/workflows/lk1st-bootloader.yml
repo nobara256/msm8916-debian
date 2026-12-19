@@ -1,0 +1,61 @@
+# Builds lk1st, the bootloader that starts the kernel, in about 1 minute, and
+# signs it with a public test key.
+#
+# Download "lk1st-bootloader" has one .mbn file for the dongle's aboot partition,
+# what it was built from, and checksums. Most updates do not need a new
+# bootloader. Read "The bootloader" in README.md before you flash one.
+#
+# All the work is done by scripts/build-lk1st-bootloader.sh.
+
+name: lk1st-bootloader
+run-name: lk1st ${{ inputs.lk1st_version }} bootloader
+
+on:
+  workflow_dispatch:
+    inputs:
+      lk1st_version:
+        description: "Version to build: a release of msm8916-mainline/lk2nd"
+        default: "23.1"
+        required: true
+      lk1st_commit:
+        description: "The commit of that release. The build stops if it is another one. Empty: do not check"
+        default: e9c8b21735c13dd7ace808b1e35451638f0a0c6d
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the bootloader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LK1ST_VERSION: ${{ inputs.lk1st_version }}
+      LK1ST_COMMIT: ${{ inputs.lk1st_commit }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Get this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends make gcc-arm-none-eabi \
+            device-tree-compiler libfdt-dev python3 python3-cryptography
+      - name: Download lk1st and the signing tool
+        run: scripts/build-lk1st-bootloader.sh fetch
+      - name: Compile lk1st
+        run: scripts/build-lk1st-bootloader.sh compile
+      - name: Sign it with the test key
+        run: scripts/build-lk1st-bootloader.sh sign
+      - name: Check and package the result
+        run: scripts/build-lk1st-bootloader.sh package
+      - name: Upload the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lk1st-bootloader
+          path: out/bootloader/dist/
+          if-no-files-found: error
+          compression-level: 0

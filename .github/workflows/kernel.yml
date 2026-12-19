@@ -1,0 +1,77 @@
+# Builds the Linux kernel, its modules and the device trees of our boards, in
+# about 15 minutes.
+#
+# Download "kernel-<version>" has one tarball to unpack on the dongle's root
+# filesystem, the final kernel configuration and checksums.
+# scripts/make-edl-images.sh downloads it for you.
+#
+# All the work is done by scripts/build-kernel.sh.
+
+name: kernel
+run-name: Kernel ${{ inputs.stable_version || inputs.kernel_ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_ref:
+        description: "Source: tag, branch or commit of msm8916-mainline/linux. Needs a kernel/config/linux-X.Y.config"
+        default: 9dcac30e515c81993275c85ed0eca02a5fd2548e
+        required: true
+      stable_version:
+        description: "Update the source to this kernel.org release. Needs a line in kernel/stable/SHA256SUMS. Empty: no update"
+        default: 7.3.9
+        required: false
+      version_suffix:
+        description: "End of the version name. Kernels with different names can be installed side by side"
+        default: -msm8916-nobara
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      KERNEL_REF: ${{ inputs.kernel_ref }}
+      STABLE_VERSION: ${{ inputs.stable_version }}
+      VERSION_SUFFIX: ${{ inputs.version_suffix }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Get this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential gcc-aarch64-linux-gnu \
+            bc bison flex libssl-dev libelf-dev kmod rsync zstd xz-utils curl python3
+      - name: Download the kernel source
+        run: scripts/build-kernel.sh fetch
+      - name: Update it to the stable release
+        run: scripts/build-kernel.sh patch
+      - name: Create and check the configuration
+        run: scripts/build-kernel.sh configure
+      - name: Build the device trees
+        run: scripts/build-kernel.sh dtb
+      - name: Compile the kernel and modules
+        run: scripts/build-kernel.sh compile
+      - name: Check and package the result
+        run: scripts/build-kernel.sh package
+      - name: Choose the name of the download
+        id: download
+        # out/dist/config-7.3.9-msm8916-nobara  ->  kernel-7.3.9-msm8916
+        run: |
+          config_file=$(basename out/dist/config-*-*)
+          kernel_version=${config_file#config-}
+          echo "name=kernel-${kernel_version%-nobara}" >> "$GITHUB_OUTPUT"
+      - name: Upload the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.download.outputs.name }}
+          path: out/dist/
+          if-no-files-found: error
+          compression-level: 0

@@ -1,5 +1,5 @@
 # Debian packages on top of the minbase variant, installed without recommends.
-# The kernel and its modules come from the MSM8916-linux build, the firmware blobs from the stick itself.
+# The kernel and its modules come from the kernel workflow, the firmware blobs from the stick itself.
 
 # base
 systemd

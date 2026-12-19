@@ -13,7 +13,7 @@
 #   compile     Build the kernel and its modules.
 #   package     Put everything into one tarball, ready to unpack on the dongle.
 #
-# The results are in out/dist/. The MSM8916-linux workflow on GitHub runs these
+# The results are in out/dist/. The kernel workflow on GitHub runs these
 # same steps.
 
 # Stop at the first error, also inside functions and pipes, and treat unset

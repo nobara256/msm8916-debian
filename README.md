@@ -3,20 +3,22 @@
 Debian 13 and a current Linux kernel for cheap 4G modem sticks with Qualcomm's MSM8916 chip. GitHub builds the
 kernel and the system, a script on your computer adds your settings, and you flash two images.
 
-[![Kernel build](https://github.com/nobara256/msm8916-debian/actions/workflows/MSM8916-linux.yml/badge.svg)](https://github.com/nobara256/msm8916-debian/actions/workflows/MSM8916-linux.yml)
-[![Rootfs build](https://github.com/nobara256/msm8916-debian/actions/workflows/MSM8916-rootfs.yml/badge.svg)](https://github.com/nobara256/msm8916-debian/actions/workflows/MSM8916-rootfs.yml)
+[![kernel](https://github.com/nobara256/msm8916-debian/actions/workflows/kernel.yml/badge.svg)](https://github.com/nobara256/msm8916-debian/actions/workflows/kernel.yml)
+[![debian-rootfs](https://github.com/nobara256/msm8916-debian/actions/workflows/debian-rootfs.yml/badge.svg)](https://github.com/nobara256/msm8916-debian/actions/workflows/debian-rootfs.yml)
+[![lk1st-bootloader](https://github.com/nobara256/msm8916-debian/actions/workflows/lk1st-bootloader.yml/badge.svg)](https://github.com/nobara256/msm8916-debian/actions/workflows/lk1st-bootloader.yml)
 
 | | |
 |---|---|
 | **Board** | HMUF02, sold as a "4G WiFi dongle" (512 MB RAM, 4 GB eMMC) |
 | **System** | Debian 13 "trixie", arm64, 271 packages |
 | **Kernel** | 7.3.9, from [msm8916-mainline/linux](https://github.com/msm8916-mainline/linux) |
+| **Bootloader** | lk1st 23.1, from [msm8916-mainline/lk2nd](https://github.com/msm8916-mainline/lk2nd) |
 | **Start-up** | about 12 seconds |
 | **In use when idle** | about 100 MB of RAM and 280 MB of storage |
 
 **Contents:** [What works](#what-works) · [Quick start](#quick-start) · [Settings](#settings) ·
 [Using the dongle](#using-the-dongle) · [If something goes wrong](#if-something-goes-wrong) ·
-[How it works](#how-it-works) · [Changing things](#changing-things)
+[The bootloader](#the-bootloader) · [How it works](#how-it-works) · [Changing things](#changing-things)
 
 ## What works
 
@@ -38,9 +40,8 @@ kernel and the system, a script on your computer adds your settings, and you fla
 
 ### What you need
 
-- **An HMUF02 stick** that already has the [lk1st](https://github.com/msm8916-mainline/lk2nd) bootloader, a 64 MB
-  partition named `boot` and a partition named `rootfs`. This project does not install the bootloader or change the
-  partitions.
+- **An HMUF02 stick** that already has the lk1st bootloader, a 64 MB partition named `boot` and a partition named
+  `rootfs`. This project does not turn a factory-fresh stick into one: see [The bootloader](#the-bootloader).
 - **A Linux computer** with `e2fsprogs`, `util-linux`, the OpenSSH client and [`gh`](https://cli.github.com), logged in
   to GitHub. No root, no QEMU.
 - **[`edl`](https://github.com/bkerler/edl)** to write to the stick in Qualcomm's emergency download mode (EDL).
@@ -158,6 +159,54 @@ picocom /dev/ttyACM0        # Ctrl-A, then Ctrl-X, to leave
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | Expected after flashing with a new identity: `ssh-keygen -R <address>` |
 | Does not start at all | Flash the last `boot.img` that worked, or your backup. There is no fallback kernel on the stick |
 
+## The bootloader
+
+lk1st is the program that loads the kernel from the `boot` partition. It is in a partition of its own, `aboot`, and
+**most updates do not touch it**. Skip this section unless you want a newer lk1st.
+
+> [!CAUTION]
+> With a bad bootloader the stick does not start, and only EDL mode can repair it. Before you flash one, make sure that
+> you can enter EDL mode with the button or contacts on the stick. A command such as `reboot edl` does not help when
+> the system no longer starts.
+
+1. Download the latest build. Its version and sources are in the file `SOURCE`.
+
+   ```bash
+   gh run download --repo nobara256/msm8916-debian --name lk1st-bootloader --dir out/lk1st-bootloader
+   cd out/lk1st-bootloader
+   sha256sum -c SHA256SUMS
+   ```
+
+2. Put the stick in EDL mode, and make a backup of the bootloader that works:
+
+   ```bash
+   edl r aboot backup-aboot.img
+   ```
+
+3. Flash the new one and restart:
+
+   ```bash
+   edl w aboot lk1st-msm8916-hmuf02-v5-*.mbn
+   edl reset
+   ```
+
+4. On the stick, check the version:
+
+   ```bash
+   cat /proc/device-tree/chosen/lk2nd,version
+   ```
+
+To go back, enter EDL mode and run `edl w aboot backup-aboot.img`.
+
+**Good to know**
+
+- The build is for the UZ801 v3 board, which the HMUF02 is based on. Do not flash it on other boards.
+- It is signed with a public test key. Sticks that insist on the manufacturer's signature do not start with it.
+- lk1st 23.1 needs a `label` line in `/boot/extlinux/extlinux.conf`. `make-edl-images.sh` writes one. Add it yourself if
+  your file is older, *before* you flash the bootloader.
+- It is not enough for a factory-fresh stick. That also needs other partitions and Qualcomm firmware, which are not
+  part of this project.
+
 ## How it works
 
 ```mermaid
@@ -181,6 +230,9 @@ The GitHub builds are public, so they contain nothing personal. Your settings ar
 firmware is Qualcomm's and not part of this project: the stick loads it from its own `modem` and `persist` partitions,
 which flashing does not touch.
 
+When the stick starts, lk1st reads `extlinux/extlinux.conf` from the `boot` partition. It loads the kernel and device
+tree named there, and the kernel starts Debian from the `rootfs` partition.
+
 ### Files
 
 ```
@@ -197,8 +249,9 @@ msm8916-debian
 ├── scripts
 │   ├── build-kernel.sh            fetch → patch → configure → dtb → compile → package
 │   ├── build-debian-rootfs.sh     build → verify → package
+│   ├── build-lk1st-bootloader.sh  fetch → compile → sign → package
 │   └── make-edl-images.sh         builds the two images on your computer
-└── .github/workflows              run the two build scripts on GitHub
+└── .github/workflows              run the three build scripts on GitHub
 ```
 
 Every script starts with a description, followed by its settings. They are meant to be read.
@@ -207,9 +260,18 @@ Every script starts with a description, followed by its settings. They are meant
 
 Fork this repository to run your own builds, and set `github_repo` in `scripts/make-edl-images.sh` to your fork.
 
+| Workflow | Script | Download | Time |
+|---|---|---|---|
+| `kernel` | `build-kernel.sh` | `kernel-7.3.9-msm8916` | 15 minutes |
+| `debian-rootfs` | `build-debian-rootfs.sh` | `debian-rootfs` | 1 minute |
+| `lk1st-bootloader` | `build-lk1st-bootloader.sh` | `lk1st-bootloader` | 1 minute |
+
+Start them on the Actions page, or from a terminal:
+
 ```bash
-gh workflow run MSM8916-linux       # kernel, about 15 minutes
-gh workflow run MSM8916-rootfs      # Debian, about 1 minute
+gh workflow run kernel.yml
+gh workflow run debian-rootfs.yml
+gh workflow run lk1st-bootloader.yml
 ```
 
 <details>
@@ -227,7 +289,7 @@ the first start, unless their package enables them.
 
 1. Find the line for `patch-7.3.10.xz` in <https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc> and add it to
    `kernel/stable/SHA256SUMS`.
-2. Run the kernel workflow with `stable_version` set to `7.3.10`.
+2. Run the `kernel` workflow with `stable_version` set to `7.3.10`.
 
 The configuration stays the same within a major.minor version.
 </details>
@@ -238,7 +300,7 @@ The configuration stays the same within a major.minor version.
 1. Copy the closest configuration to `kernel/config/linux-7.4.config`.
 2. In a checkout of that kernel, run `make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig` on it and review
    the changes.
-3. Run the kernel workflow with the new `kernel_ref`. Use a commit id rather than a `wip/` branch, because those change.
+3. Run the `kernel` workflow with the new `kernel_ref`. Use a commit id rather than a `wip/` branch, because those change.
 </details>
 
 <details>
@@ -254,6 +316,7 @@ example. The build merges all of a board's overlays into one `.dtb`. Delete an o
 
 1. Add its device tree as `kernel/dts/<board>.dts`. The kernel build includes every board in that folder.
 2. Set `board` and the partition sizes at the top of `scripts/make-edl-images.sh`.
+3. Set `board_compatible` and `board_device_tree` in `scripts/build-lk1st-bootloader.sh`, if you build the bootloader.
 </details>
 
 ## Credits
@@ -267,6 +330,6 @@ example. The build merges all of a board's overlays into one `.dtb`. Delete an o
 [MIT](LICENSE), with two exceptions:
 
 - The files in `kernel/` are under the Linux kernel's license, GPL-2.0.
-- `msm-firmware-loader.sh` is also MIT, but copyright 2022 Nikita Travkin (postmarketOS).
+- `debian/rootfs/usr/sbin/msm-firmware-loader.sh` is also MIT, but copyright 2022 Nikita Travkin (postmarketOS).
 
-The built images contain Debian's packages and the Linux kernel, each under its own license.
+The builds contain Debian's packages, the Linux kernel and lk1st, each under its own license.
