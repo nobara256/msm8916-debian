@@ -36,7 +36,8 @@ kernel and the system, a script on your computer adds your settings, and you fla
 ## Quick start
 
 > [!WARNING]
-> Flashing replaces everything in the `boot` and `rootfs` partitions. Make the backup in step 3 first.
+> **Back up your stick first, before you change anything: step 1.** Some of its data, such as the IMEI and the radio
+> calibration, exists only on that one stick. If it is lost, nobody can give it back to you.
 
 ### What you need
 
@@ -44,20 +45,75 @@ kernel and the system, a script on your computer adds your settings, and you fla
   `rootfs`. This project does not turn a factory-fresh stick into one: see [The bootloader](#the-bootloader).
 - **A Linux computer** with `e2fsprogs`, `util-linux`, the OpenSSH client and [`gh`](https://cli.github.com), logged in
   to GitHub. No root, no QEMU.
-- **[`edl`](https://github.com/bkerler/edl)** to write to the stick in Qualcomm's emergency download mode (EDL).
+- **[`edl`](https://github.com/bkerler/edl)** to read and write the stick in Qualcomm's emergency download mode (EDL).
 
-### 1. Enter your settings
+### 1. Back up your stick
+
+Do this for every stick, also for one that still has Android. The script only reads, so it cannot break anything.
+
+**Get this project:**
 
 ```bash
 git clone https://github.com/nobara256/msm8916-debian.git
 cd msm8916-debian
+```
+
+**Put the stick in EDL mode:** hold its button while you plug it into the computer. Connect only one stick. `lsusb` then
+shows `05c6:9008`.
+
+**Start the backup,** with a name for this stick:
+
+```bash
+scripts/dongle-edl-backup.sh my-stick
+```
+
+It shows what is installed, for example:
+
+```
+== This dongle
+System:      Android
+Version:     Android 4.4.4
+Model:       HiMI_UFI
+Bootloader:  not lk1st, probably from the factory
+Signatures:  probably not checked, so it can run other bootloaders
+```
+
+Then it asks what to include. **Answer `y` to every question.** Only then can you go back to what you have now. It takes
+about 6 minutes.
+
+| Part | In the backup |
+|---|---|
+| Partition table, low-level firmware, Wi-Fi and modem firmware | always |
+| Calibration data and IMEI | always |
+| Bootloader, boot partition, Android or Debian | if you answer `y` |
+
+The backup is in `~/dongle-backups/my-stick-<date>-<time>/`. Its `README.txt` tells how to write it back.
+
+> [!IMPORTANT]
+> Copy that folder to a second place, such as a USB drive. Keep it private, and never write one stick's calibration
+> data to another stick.
+
+<details>
+<summary><b>"this program is missing on your computer: edl"</b></summary>
+
+Install [`edl`](https://github.com/bkerler/edl) first. If you have it in a folder of its own, tell the script how to
+start it, with full paths:
+
+```bash
+export EDL_COMMAND="/path/to/edl/venv/bin/python /path/to/edl/edl.py"
+```
+</details>
+
+### 2. Enter your settings
+
+```bash
 cp dongle.conf.example dongle.conf
 nano dongle.conf
 ```
 
 Your Wi-Fi name and password are enough. [Settings](#settings) lists the rest.
 
-### 2. Build the images
+### 3. Build the images
 
 ```bash
 scripts/make-edl-images.sh
@@ -70,18 +126,13 @@ images are ready a few seconds after that, in `out/images/<date>-<time>/`.
 > The images and `dongle.conf` contain your Wi-Fi password, and the images also the dongle's private SSH key. Git
 > ignores them. Never publish them.
 
-### 3. Make a backup
-
-Put the stick in EDL mode and connect it. `lsusb` then shows `05c6:9008`.
-
-```bash
-edl r boot   backup-boot.img
-edl r rootfs backup-rootfs.img
-```
-
 ### 4. Flash
 
-The script prints these commands with the right directory:
+> [!WARNING]
+> This replaces everything in the `boot` and `rootfs` partitions. Do not do it with a stick that still has Android: it
+> does not have the partitions and firmware that Debian needs, and would not start.
+
+Put the stick in EDL mode again. The script of step 3 prints these commands with the right directory:
 
 ```bash
 cd out/images/<date>-<time>
@@ -159,7 +210,7 @@ picocom /dev/ttyACM0        # Ctrl-A, then Ctrl-X, to leave
 | Not on the Wi-Fi | Open the USB serial console and run `nmcli device` and `journalctl -b -u NetworkManager` |
 | SSH refuses your key | On the serial console: `passwd debian`, then log in with that password |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | Expected after flashing with a new identity: `ssh-keygen -R <address>` |
-| Does not start at all | Flash the last `boot.img` that worked, or your backup. There is no fallback kernel on the stick |
+| Does not start at all | Flash the last `boot.img` that worked, or write your [backup](#1-back-up-your-stick) back. There is no fallback kernel on the stick |
 
 ## The bootloader
 
@@ -252,6 +303,7 @@ msm8916-debian
 │   ├── build-kernel.sh            fetch → patch → configure → dtb → compile → package
 │   ├── build-debian-rootfs.sh     build → verify → package
 │   ├── build-lk1st-bootloader.sh  fetch → compile → sign → package
+│   ├── dongle-edl-backup.sh       backs up a stick to your computer
 │   └── make-edl-images.sh         builds the two images on your computer
 └── .github/workflows              run the three build scripts on GitHub
 ```
