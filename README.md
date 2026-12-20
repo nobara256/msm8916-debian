@@ -146,6 +146,8 @@ picocom /dev/ttyACM0        # Ctrl-A, then Ctrl-X, to leave
 
 **Good to know**
 
+- To unplug the stick safely, run `sudo halt` and wait 10 seconds. `sudo poweroff` does not keep it off: it starts again
+  while it has USB power.
 - `/` grows to fill its partition at the first start.
 - A hardware watchdog restarts the stick if the system hangs for 30 seconds.
 - Logs may take up to 64 MB, and are written to storage every 15 seconds.
