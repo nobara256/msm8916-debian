@@ -11,7 +11,8 @@
 # With -y, it asks nothing. It downloads the latest builds if they are not here yet,
 # and lets all SSH keys log in whose private part is on this computer too.
 #
-# The images go to a new directory, out/images/<date>-<time>/:
+# The images go to a new directory, ~/msm8916-debian-dongle/images/<date>-<time>/. To
+# use another place than ~/msm8916-debian-dongle, set the variable DONGLE_DIR.
 #
 #   boot.img              for the "boot" partition: kernel, device tree, boot config
 #   debian-rootfs.img     for the "rootfs" partition: Debian with your settings.
@@ -54,8 +55,10 @@ for argument in "$@"; do
 done
 config_file=${config_file:-$repo_dir/dongle.conf}
 
-downloads_dir=$repo_dir/out/downloads
-images_dir=$repo_dir/out/images/$(date +%Y-%m-%d-%H%M%S)
+# Everything we download and create goes here, outside of the repository.
+dongle_dir=$(realpath --canonicalize-missing "${DONGLE_DIR:-$HOME/msm8916-debian-dongle}")
+downloads_dir=$dongle_dir/downloads
+images_dir=$dongle_dir/images/$(date +%Y-%m-%d-%H%M%S)
 
 # Where the images are put together. It is deleted at the end.
 work_dir=$images_dir/work

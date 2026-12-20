@@ -1,4 +1,4 @@
-/linux/
+# Only the workflows on GitHub build in here
 /out/
 
 # Secrets: the Wi-Fi password, the dongle's SSH host key, and images that hold both

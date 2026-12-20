@@ -1,8 +1,9 @@
-# Builds lk1st, the bootloader that starts the kernel, in about 1 minute, and
-# signs it with a public test key.
+# Builds lk1st, the bootloader that starts the kernel, and qhypstub, a small program
+# that runs before it. Takes about 1 minute, and signs both with a public test key.
 #
-# Download "lk1st-bootloader" has one .mbn file for the dongle's aboot partition,
-# what it was built from, and checksums. Most updates do not need a new
+# Download "lk1st-bootloader" has one .mbn file for the dongle's aboot partition
+# (lk1st) and one for the hyp partition (qhypstub), what they were built from, the
+# source of qhypstub, and checksums. Most updates do not need a new
 # bootloader. Read "The bootloader" in README.md before you flash one.
 #
 # All the work is done by scripts/build-lk1st-bootloader.sh.
@@ -34,6 +35,7 @@ jobs:
       LK1ST_VERSION: ${{ inputs.lk1st_version }}
       LK1ST_COMMIT: ${{ inputs.lk1st_commit }}
       BUILD_NUMBER: ${{ github.run_number }}
+      OUTPUT_DIR: out
     steps:
       - name: Get this repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,12 +45,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends make gcc-arm-none-eabi \
-            device-tree-compiler libfdt-dev python3 python3-cryptography
-      - name: Download lk1st and the signing tool
+            binutils-aarch64-linux-gnu device-tree-compiler libfdt-dev python3 python3-cryptography
+      - name: Download lk1st, qhypstub and the signing tool
         run: scripts/build-lk1st-bootloader.sh fetch
-      - name: Compile lk1st
+      - name: Compile lk1st and qhypstub
         run: scripts/build-lk1st-bootloader.sh compile
-      - name: Sign it with the test key
+      - name: Sign them with the test key
         run: scripts/build-lk1st-bootloader.sh sign
       - name: Check and package the result
         run: scripts/build-lk1st-bootloader.sh package
@@ -56,6 +58,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lk1st-bootloader
-          path: out/bootloader/dist/
+          path: out/dist/
           if-no-files-found: error
           compression-level: 0

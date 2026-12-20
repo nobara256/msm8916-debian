@@ -39,6 +39,9 @@ EDL_COMMAND=${EDL_COMMAND:-edl}
 # Where the backups are.
 BACKUP_DIR=${BACKUP_DIR:-$HOME/dongle-backups}
 
+# Where the downloads and the images are.
+DONGLE_DIR=${DONGLE_DIR:-$HOME/msm8916-debian-dongle}
+
 # The option -y sets this to "yes": answer all questions without asking.
 assume_yes=
 

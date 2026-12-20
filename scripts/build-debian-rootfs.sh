@@ -10,8 +10,8 @@
 #   verify      Check the result. Lists every problem it finds.
 #   package     Put it into one tarball.
 #
-# The results are in out/dist/. The debian-rootfs workflow on GitHub runs these
-# same steps, as root in a Debian arm64 container. It has to be arm64, because
+# The results are in ~/msm8916-debian-dongle/build/debian-rootfs/dist/. The
+# debian-rootfs workflow on GitHub runs these same steps, as root in a Debian arm64 container. It has to be arm64, because
 # the packages' install scripts run programs of the new system.
 #
 # The result is public, so it has nothing that belongs to one particular dongle:
@@ -54,8 +54,10 @@ repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 package_list=$repo_dir/debian/packages-list
 device_files_dir=$repo_dir/debian/rootfs        # copied to / as they are
 
-# Everything we create
-output_dir=${OUTPUT_DIR:-$repo_dir/out}
+# Everything we create goes here, outside of the repository. The workflow sets
+# OUTPUT_DIR to another place.
+dongle_dir=${DONGLE_DIR:-$HOME/msm8916-debian-dongle}
+output_dir=$(realpath --canonicalize-missing "${OUTPUT_DIR:-$dongle_dir/build/debian-rootfs}")
 rootfs_dir=$output_dir/rootfs                   # the new system's / directory
 results_dir=$output_dir/dist                    # the finished files
 result_name=rootfs-debian-$DEBIAN_RELEASE-msm8916-$BUILD_NUMBER

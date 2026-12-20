@@ -39,6 +39,7 @@ jobs:
       STABLE_VERSION: ${{ inputs.stable_version }}
       VERSION_SUFFIX: ${{ inputs.version_suffix }}
       BUILD_NUMBER: ${{ github.run_number }}
+      OUTPUT_DIR: out
     steps:
       - name: Get this repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -125,7 +125,7 @@ scripts/make-edl-images.sh
 ```
 
 It asks which of your SSH keys may log in, and asks again before it downloads the latest builds (about 120 MB). The
-images are ready a few seconds after that, in `out/images/<date>-<time>/`.
+images are ready a few seconds after that, in `~/msm8916-debian-dongle/images/<date>-<time>/`.
 
 > [!CAUTION]
 > The images and `dongle.conf` contain your Wi-Fi password, and the images also the dongle's private SSH key. Git
@@ -139,7 +139,7 @@ images are ready a few seconds after that, in `out/images/<date>-<time>/`.
 Put the stick in EDL mode again. The script of step 3 prints this command with the right directory:
 
 ```bash
-scripts/write-edl-images.sh write-images --img-dir out/images/<date>-<time>
+scripts/write-edl-images.sh write-images --img-dir ~/msm8916-debian-dongle/images/<date>-<time>
 ```
 
 It looks at what is on the stick and decides what to do:
@@ -166,18 +166,30 @@ The first login asks you to choose a password.
 
 ### From Android to Debian
 
-Debian needs other partitions and other low-level firmware than Android. That firmware belongs to Qualcomm, so it is not
-part of this project. You take it from another HMUF02 that already runs this Debian, the **reference**.
+Debian needs other partitions and other firmware than Android:
+
+| Partition | What it is | Where it comes from |
+|---|---|---|
+| `aboot` | lk1st, the bootloader | The `lk1st-bootloader` build of this project |
+| `hyp` | `qhypstub`, a small program that runs before it | The same build |
+| `sbl1`, `rpm`, `tz` | Low-level firmware that belongs to Qualcomm, and is not part of this project | Another HMUF02 that already runs this Debian, the **reference** |
 
 > [!NOTE]
 > If all your sticks still have Android, this project alone cannot convert them.
 
-1. Back up the reference stick with `scripts/dongle-edl-backup.sh reference`. Say yes to the bootloader; the system is
-   not needed.
-2. Back up the Android stick, and answer `y` to every question. Do not let Android start after that.
-3. Build the images and write them, as in steps 2 to 4 above.
+1. Back up the reference stick with `scripts/dongle-edl-backup.sh reference`. You can say no to every question: what is
+   needed is always included.
+2. Download the bootloader build:
 
-The script finds both backups in `~/dongle-backups`. You can also name them with `--reference-dir` and `--backup-dir`.
+   ```bash
+   gh run download --repo nobara256/msm8916-debian --name lk1st-bootloader --dir ~/msm8916-debian-dongle/downloads/lk1st-bootloader
+   ```
+
+3. Back up the Android stick, and answer `y` to every question. Do not let Android start after that.
+4. Build the images and write them, as in steps 2 to 4 above.
+
+The script finds both backups in `~/dongle-backups`, and the download in `~/msm8916-debian-dongle/downloads/lk1st-bootloader`. You can also name them
+with `--reference-dir`, `--backup-dir` and `--bootloader-dir`.
 
 > [!CAUTION]
 > Only for boards with `HMUF02` printed on them. Make sure that you can enter EDL mode with the button on the stick: it is
@@ -278,11 +290,12 @@ lk1st is the program that loads the kernel from the `boot` partition. It is in a
 > you can enter EDL mode with the button or contacts on the stick. A command such as `reboot edl` does not help when
 > the system no longer starts.
 
-1. Download the latest build. Its version and sources are in the file `SOURCE`.
+1. Download the latest build. Its version and sources are in the file `SOURCE`. The file for this partition is
+   `lk1st-….mbn`.
 
    ```bash
-   gh run download --repo nobara256/msm8916-debian --name lk1st-bootloader --dir out/lk1st-bootloader
-   cd out/lk1st-bootloader
+   gh run download --repo nobara256/msm8916-debian --name lk1st-bootloader --dir ~/msm8916-debian-dongle/downloads/lk1st-bootloader
+   cd ~/msm8916-debian-dongle/downloads/lk1st-bootloader
    sha256sum -c SHA256SUMS
    ```
 
@@ -309,8 +322,10 @@ To go back, enter EDL mode and run `edl w aboot backup-aboot.img`.
 
 **Good to know**
 
+- The download also has `qhypstub-msm8916.mbn`, for the partition `hyp`. This small program runs before lk1st and leaves
+  the processor's virtualization features to Linux. A stick that runs this Debian has it already, so do not flash it.
 - The build is for the UZ801 v3 board, which the HMUF02 is based on. Do not flash it on other boards.
-- It is signed with a public test key. Sticks that insist on the manufacturer's signature do not start with it.
+- Both are signed with a public test key. Sticks that insist on the manufacturer's signature do not start with them.
 - lk1st 23.1 needs a `label` line in `/boot/extlinux/extlinux.conf`. `make-edl-images.sh` writes one. Add it yourself if
   your file is older, *before* you flash the bootloader.
 - It is not enough for a stick with Android. See [From Android to Debian](#from-android-to-debian).
@@ -365,6 +380,18 @@ msm8916-debian
 │   └── write-edl-images.sh        writes the images, or a backup, to a stick
 └── .github/workflows              run the three build scripts on GitHub
 ```
+
+The scripts keep everything they download or create out of this repository:
+
+```
+~/msm8916-debian-dongle
+├── downloads                      builds from GitHub
+├── images/<date>-<time>           boot.img and debian-rootfs.img
+└── build                          only if you run a build script on your own computer
+~/dongle-backups                   backups of your sticks
+```
+
+To use other places, set the variables `DONGLE_DIR` and `BACKUP_DIR`.
 
 Every script starts with a description, followed by its settings. They are meant to be read.
 
@@ -434,6 +461,7 @@ example. The build merges all of a board's overlays into one `.dtb`. Delete an o
 ## Credits
 
 - [msm8916-mainline](https://github.com/msm8916-mainline) for the kernel and the lk1st/lk2nd bootloader
+- [qhypstub](https://github.com/msm8916-mainline/qhypstub) by Stephan Gerhold, for the `hyp` partition
 - [postmarketOS](https://postmarketos.org) for the firmware loader and the base of the 6.12 kernel configuration
 - [OpenStick](https://github.com/OpenStick) for bringing Debian to these sticks
 
@@ -444,4 +472,4 @@ example. The build merges all of a board's overlays into one `.dtb`. Delete an o
 - The files in `kernel/` are under the Linux kernel's license, GPL-2.0.
 - `debian/rootfs/usr/sbin/msm-firmware-loader.sh` is also MIT, but copyright 2022 Nikita Travkin (postmarketOS).
 
-The builds contain Debian's packages, the Linux kernel and lk1st, each under its own license.
+The builds contain Debian's packages, the Linux kernel, lk1st and qhypstub, each under its own license.

@@ -5,7 +5,8 @@
 #
 # Usage:
 #
-#   scripts/write-edl-images.sh write-images --img-dir DIR [--reference-dir DIR] [--backup-dir DIR]
+#   scripts/write-edl-images.sh write-images --img-dir DIR
+#       [--bootloader-dir DIR] [--reference-dir DIR] [--backup-dir DIR]
 #
 #       Install the images that make-edl-images.sh made. What happens depends on
 #       what is on the dongle now:
@@ -15,12 +16,17 @@
 #                      firmware, bootloader, boot and rootfs. It keeps its own
 #                      calibration data and IMEI.
 #
-#       A conversion needs two more things. Both are looked for in
+#       A conversion needs three more things. The first is looked for in
+#       ~/msm8916-debian-dongle/downloads/lk1st-bootloader, the others in
 #       ~/dongle-backups, or you can name them:
 #
+#         --bootloader-dir  the download "lk1st-bootloader" from our GitHub builds,
+#                           with the bootloader lk1st, and qhypstub, which runs
+#                           before it.
 #         --backup-dir      the complete backup of this dongle. It is the way back.
 #         --reference-dir   a backup of another dongle of the same board that runs
-#                           our Debian. The low-level firmware comes from there. It
+#                           our Debian. The partition table and the low-level
+#                           firmware sbl1, rpm and tz come from there. That firmware
 #                           belongs to Qualcomm, so it is not part of this project.
 #
 #   scripts/write-edl-images.sh restore-backup --backup-dir DIR
@@ -61,8 +67,17 @@ source "$(dirname "$0")/edl-utils.sh"
 # The name that is printed on the circuit board of the dongles this is for.
 board_name=HMUF02
 
-# The same for every dongle of this board: from the reference.
-partitions_from_reference=(sbl1 tz rpm hyp aboot)
+# Where the bootloader build comes from
+github_repo=nobara256/msm8916-debian
+
+# Qualcomm's firmware, the same for every dongle of this board: from the reference.
+partitions_from_reference=(sbl1 tz rpm)
+
+# From our own bootloader build. A * stands for the version.
+declare -A bootloader_files=(
+	[aboot]='lk1st-msm8916-hmuf02-v5-*.mbn'
+	[hyp]='qhypstub-msm8916.mbn'
+)
 
 # These belong to one dongle only, or were made for it: from its own backup.
 partitions_from_backup=(modem modemst1 modemst2 fsg fsc persist sec)
@@ -419,6 +434,10 @@ plan_conversion() {
 	check_calibration_data
 	check_signatures
 
+	[ -n "$bootloader_dir" ] || find_bootloader
+	echo "Bootloader:  $bootloader_dir"
+	prepare_bootloader
+
 	[ -n "$reference_dir" ] || find_reference
 	echo "Reference:   $reference_dir"
 	check_reference
@@ -426,6 +445,7 @@ plan_conversion() {
 	new_table=$reference_dir/partition-table.bin
 	new_table_copy=$reference_dir/partition-table-copy.bin
 	parse_partition_table "$new_table" "$new_table_copy" new_names new_first new_count
+	[ "$(layout_of "${new_names[@]}")" = debian ] || die "the reference is not from a dongle with our Debian"
 	for name in "${new_names[@]}"; do
 		known=" ${partitions_from_reference[*]} / ${partitions_from_backup[*]} "
 		if [ -n "${image_files[$name]:-}" ]; then
@@ -434,6 +454,9 @@ plan_conversion() {
 		elif [[ ${known%/*} == *" $name "* ]]; then
 			file=$reference_dir/$name.img
 			add_write "${new_first[$name]}" "$file" "$name" 'reference'
+		elif [ -n "${bootloader_files[$name]:-}" ]; then
+			file=$work_dir/new-$name
+			add_write "${new_first[$name]}" "$file" "$name" 'our bootloader build'
 		elif [[ ${known#*/} == *" $name "* ]]; then
 			file=$backup_dir/$name.img
 			add_write "${new_first[$name]}" "$file" "$name" 'its own, from the backup'
@@ -444,7 +467,8 @@ plan_conversion() {
 			die "$file is too big for its partition"
 		fi
 	done
-	if [ "${#new_names[@]}" != $((${#partitions_from_reference[@]} + ${#partitions_from_backup[@]} + ${#image_files[@]})) ]; then
+	if [ "${#new_names[@]}" != $((${#partitions_from_reference[@]} + ${#bootloader_files[@]} +
+		${#partitions_from_backup[@]} + ${#image_files[@]})) ]; then
 		die "the reference does not have all the partitions that Debian needs"
 	fi
 
@@ -471,6 +495,34 @@ find_own_backup() {
 	die "found no complete backup of this dongle in $BACKUP_DIR. Make one first with dongle-edl-backup.sh, and answer yes to every question"
 }
 
+# Use the bootloader download where README.md puts it.
+find_bootloader() {
+	bootloader_dir=$DONGLE_DIR/downloads/lk1st-bootloader
+	[ -d "$bootloader_dir" ] ||
+		die "there is no $bootloader_dir. Download it first: gh run download --repo $github_repo --name lk1st-bootloader --dir $bootloader_dir"
+}
+
+# Check lk1st and qhypstub. The dongle can only write whole sectors, so make copies
+# that are filled up with zeros: the files new-aboot and new-hyp in work_dir.
+prepare_bootloader() {
+	local name
+	local found
+
+	for name in "${!bootloader_files[@]}"; do
+		# The pattern is not in quotes, so that the shell looks for the file.
+		# shellcheck disable=SC2206
+		found=("$bootloader_dir"/${bootloader_files[$name]})
+		if [ "${#found[@]}" != 1 ] || [ ! -f "${found[0]}" ]; then
+			die "$bootloader_dir must have exactly one file ${bootloader_files[$name]}. Download the latest lk1st-bootloader build"
+		fi
+		check_directory "$bootloader_dir" "$(basename "${found[0]}")"
+		cp "${found[0]}" "$work_dir/new-$name"
+		truncate --size=%$sector_bytes "$work_dir/new-$name"
+	done
+	grep --quiet --text --fixed-strings lk1st-msm8916 "$work_dir/new-aboot" || die "the bootloader is not lk1st"
+	grep --quiet --text --fixed-strings qhypstub "$work_dir/new-hyp" || die "the file for hyp is not qhypstub"
+}
+
 # Find the newest backup with everything that a conversion takes from a reference.
 find_reference() {
 	local directory
@@ -489,11 +541,10 @@ find_reference() {
 		for name in "${partitions_from_reference[@]}" modem; do
 			[ -f "$directory/$name.img" ] || continue 2
 		done
-		grep --quiet --text --fixed-strings lk1st-msm8916 "$directory/aboot.img" || continue
 		reference_dir=$directory
 		return
 	done < <(list_backups)
-	die "found no reference in $BACKUP_DIR: a backup, with the bootloader, of a $board_name dongle that runs our Debian"
+	die "found no reference in $BACKUP_DIR: a backup of a $board_name dongle that runs our Debian"
 }
 
 # Print the directories with a backup, the newest first.
@@ -541,8 +592,6 @@ check_signatures() {
 check_reference() {
 	check_directory "$reference_dir" partition-table.bin partition-table-copy.bin \
 		"${partitions_from_reference[@]/%/.img}" modem.img
-	grep --quiet --text --fixed-strings lk1st-msm8916 "$reference_dir/aboot.img" ||
-		die "the bootloader in the reference is not lk1st. Is it from a dongle with our Debian?"
 	if [ "$(storage_sectors_of "$reference_dir/partition-table.bin")" != "$storage_sectors" ]; then
 		die "the storage of this dongle has another size than that of the reference"
 	fi
@@ -689,7 +738,7 @@ clean_up() {
 
 usage() {
 	echo "Usage:" >&2
-	echo "  $0 write-images --img-dir DIR [--reference-dir DIR] [--backup-dir DIR] [-y]" >&2
+	echo "  $0 write-images --img-dir DIR [--bootloader-dir DIR] [--reference-dir DIR] [--backup-dir DIR] [-y]" >&2
 	echo "  $0 restore-backup --backup-dir DIR [-y]" >&2
 	exit 1
 }
@@ -707,6 +756,7 @@ shift
 img_dir=
 backup_dir=
 reference_dir=
+bootloader_dir=
 while [ $# -gt 0 ]; do
 	# Both "--option value" and "--option=value" are fine.
 	case $1 in
@@ -731,6 +781,7 @@ while [ $# -gt 0 ]; do
 
 	case $command$option in
 		write-images--img-dir) img_dir=$(existing_directory "$value") || exit 1 ;;
+		write-images--bootloader-dir) bootloader_dir=$(existing_directory "$value") || exit 1 ;;
 		write-images--reference-dir) reference_dir=$(existing_directory "$value") || exit 1 ;;
 		write-images--backup-dir | restore-backup--backup-dir) backup_dir=$(existing_directory "$value") || exit 1 ;;
 		*) usage ;;

@@ -13,8 +13,8 @@
 #   compile     Build the kernel and its modules.
 #   package     Put everything into one tarball, ready to unpack on the dongle.
 #
-# The results are in out/dist/. The kernel workflow on GitHub runs these
-# same steps.
+# The results are in ~/msm8916-debian-dongle/build/kernel/dist/. The kernel workflow
+# on GitHub runs these same steps.
 
 # Stop at the first error, also inside functions and pipes, and treat unset
 # variables as errors.
@@ -65,11 +65,11 @@ device_tree_dir=$repo_dir/kernel/dts
 overlay_dir=$repo_dir/kernel/dts/overlays
 stable_checksums=$repo_dir/kernel/stable/SHA256SUMS
 
-# The downloaded kernel source
-source_dir=${SOURCE_DIR:-$repo_dir/linux}
-
-# Everything we create
-output_dir=${OUTPUT_DIR:-$repo_dir/out}
+# Everything we create goes here, outside of the repository. The workflow sets
+# OUTPUT_DIR to another place.
+dongle_dir=${DONGLE_DIR:-$HOME/msm8916-debian-dongle}
+output_dir=$(realpath --canonicalize-missing "${OUTPUT_DIR:-$dongle_dir/build/kernel}")
+source_dir=${SOURCE_DIR:-$output_dir/linux}   # the downloaded kernel source
 build_dir=$output_dir/build                 # compiled files
 staged_modules_dir=$output_dir/stage        # modules, as "make modules_install" leaves them
 package_dir=$output_dir/root                # the contents of the tarball
