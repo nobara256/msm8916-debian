@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Optional overlay for msm8916-hmuf02-v5.dts: turns on the 4G modem, which that file
+ * turns off. It takes 86 MB of memory away from Linux.
+ *
+ * It is not merged into the device tree. To use it, name it in extlinux.conf:
+ * see "Turn on the 4G modem" in README.md.
+ */
+
+/dts-v1/;
+/plugin/;
+
+/* The memory for the modem's firmware (85 MB) and for its loader (1 MB) */
+&mpss_mem {
+	status = "okay";
+};
+
+&mba_mem {
+	status = "okay";
+};
+
+/* The modem's processor */
+&mpss {
+	status = "okay";
+};
+
+/* The channel for network traffic between the modem and Linux */
+&bam_dmux_dma {
+	status = "okay";
+};

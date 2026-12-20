@@ -31,7 +31,7 @@ kernel and the system, a script on your computer adds your settings, and you fla
 | Bluetooth | ✅ | The adapter is detected; BlueZ and PipeWire are installed for audio |
 | Battery voltage | ⚠️ | Raw values only |
 | USB network | ⚠️ | Set up with a link-local address, not tested much |
-| 4G modem, SIM | ❌ | Turned off in the device tree, to free memory |
+| 4G modem, SIM | ❌ | Turned off, to free 86 MB of memory. You can [turn it on](#turn-on-the-4g-modem), but nobody has tested it yet |
 | Video decoder | ❌ | Turned off in the device tree, to free memory |
 
 ## Quick start
@@ -271,6 +271,43 @@ picocom /dev/ttyACM0        # Ctrl-A, then Ctrl-X, to leave
 - A hardware watchdog restarts the stick if the system hangs for 30 seconds.
 - Logs may take up to 64 MB, and are written to storage every 15 seconds.
 
+### Turn on the 4G modem
+
+> [!WARNING]
+> Nobody has tested this yet. The modem takes 86 MB of memory. With a mistake in `extlinux.conf` the stick does not start,
+> and you need EDL mode to repair it. [Back up your stick](#1-back-up-your-stick) first, also because the modem uses the
+> partitions with your calibration data.
+
+This needs lk1st 23.1, and a kernel build that has the file `/boot/dtbs/qcom/msm8916-hmuf02-v5-modem-<version>.dtbo`.
+
+1. Install the programs that the modem needs. `rmtfs` starts it and gives it access to its data, and `modemmanager`
+   manages the connection:
+
+   ```bash
+   sudo apt update
+   sudo apt install rmtfs modemmanager
+   ```
+
+2. See the exact name of the file, and keep a copy of the boot configuration:
+
+   ```bash
+   ls /boot/dtbs/qcom/
+   sudo cp /boot/extlinux/extlinux.conf /boot/extlinux/extlinux.conf.bak
+   ```
+
+3. Open `/boot/extlinux/extlinux.conf` with `sudo nano`, and add the `fdtoverlays` line below the `fdt` line:
+
+   ```
+   fdt /dtbs/qcom/msm8916-hmuf02-v5-7.3.9-msm8916-nobara.dtb
+   fdtoverlays /dtbs/qcom/msm8916-hmuf02-v5-modem-7.3.9-msm8916-nobara.dtbo
+   ```
+
+   The path starts with `/dtbs`, not with `/boot`. Both files must have the same version.
+
+4. Restart with `sudo reboot`, and look for the modem with `mmcli -L`.
+
+To turn it off again, remove that line and restart.
+
 ## If something goes wrong
 
 | Problem | What to do |
@@ -369,6 +406,7 @@ msm8916-debian
 │   ├── config/linux-X.Y.config    kernel configuration, one for each major.minor version
 │   ├── dts/<board>.dts            device tree: what hardware the board has
 │   ├── dts/overlays/<board>/      small changes to it, merged in by the build
+│   │   └── optional/              changes that you can turn on yourself
 │   └── stable/SHA256SUMS          checksums of kernel.org's stable patches
 ├── scripts
 │   ├── build-kernel.sh            fetch → patch → configure → dtb → compile → package
@@ -448,6 +486,9 @@ The configuration stays the same within a major.minor version.
 Leave the board's `.dts` alone and add an overlay with only the change:
 `kernel/dts/overlays/<board>/<target>.dtso`. [`battery.dtso`](kernel/dts/overlays/msm8916-hmuf02-v5/battery.dtso) is an
 example. The build merges all of a board's overlays into one `.dtb`. Delete an overlay to undo its change.
+
+Overlays in the subfolder `optional/` are not merged. They go to the boot partition as
+`dtbs/qcom/<board>-<target>-<version>.dtbo`, and do nothing until you name them in `extlinux.conf`.
 </details>
 
 <details>

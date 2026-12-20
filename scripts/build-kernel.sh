@@ -203,6 +203,13 @@ list_overlays() {
 	done
 }
 
+# The same for the optional overlays in the directory "optional": we build them, but
+# do not merge them. The user names them in extlinux.conf to turn them on.
+# Usage: list_optional_overlays BOARD
+list_optional_overlays() {
+	list_overlays "$1/optional"
+}
+
 # Print the file name of a board's finished device tree: the one with the
 # overlays merged in, if the board has any.
 # Usage: finished_dtb BOARD
@@ -341,9 +348,12 @@ check_config() {
 # Build the device tree of every board. A device tree (.dtb) tells the kernel
 # what hardware there is. An overlay is a small change to it. Merging them here
 # means the bootloader gets one ordinary file and needs no overlay support.
+# Only the optional overlays stay files of their own, for the bootloader to load.
 dtb() {
 	local boards
 	local board
+	local overlay
+	local target
 	local make_targets=()
 
 	boards=$(list_boards)
@@ -351,12 +361,20 @@ dtb() {
 	for board in $boards; do
 		add_board_to_source "$board"
 		make_targets+=("qcom/$(finished_dtb "$board")")
+		for overlay in $(list_optional_overlays "$board"); do
+			make_targets+=("qcom/$board-with-$overlay.dtb")
+		done
 	done
 
-	make_kernel "${make_targets[@]}"
+	# One at a time: make would start them in parallel, and both the merged device
+	# tree and the ones for optional overlays first build the same <board>.dtb.
+	for target in "${make_targets[@]}"; do
+		make_kernel "$target"
+	done
 
 	for board in $boards; do
-		echo "Device tree: $board, overlays: $(list_overlays "$board" | paste -sd ' ')"
+		echo "Device tree: $board, overlays: $(list_overlays "$board" | paste -sd ' ')," \
+			"optional: $(list_optional_overlays "$board" | paste -sd ' ')"
 		sha256sum "$build_dir/$qualcomm_dts_path/$(finished_dtb "$board")"
 	done
 }
@@ -380,19 +398,32 @@ add_board_to_source() {
 	done
 
 	# Without overlays there is nothing to merge.
-	if [ "$merged_parts" = "$board.dtb" ]; then
-		return
+	if [ "$merged_parts" != "$board.dtb" ]; then
+		add_merge_rule "$board-merged" "$merged_parts"
 	fi
 
-	# In the kernel's Makefiles, "NAME-dtbs := A.dtb B.dtbo" means: make NAME.dtb
-	# by applying overlay B to A. Add our lines once, even if this step runs again.
-	local merge_rule="$board-merged-dtbs := $merged_parts"
-	if ! grep --quiet --line-regexp --fixed-strings "$merge_rule" "$kernel_dts_dir/Makefile"; then
+	# For each optional overlay, make a device tree with it too. Nobody uses that
+	# file: it proves that the overlay fits, and the kernel's build makes the .dtbo
+	# file that we want on the way.
+	for overlay in $(list_optional_overlays "$board"); do
+		cp "$overlay_dir/$board/optional/$overlay.dtso" "$kernel_dts_dir/$board-$overlay.dtso"
+		add_merge_rule "$board-with-$overlay" "$merged_parts $board-$overlay.dtbo"
+	done
+}
+
+# In the kernel's Makefiles, "NAME-dtbs := A.dtb B.dtbo" means: make NAME.dtb by
+# applying overlay B to A. Add such a rule once, even if this step runs again.
+# Usage: add_merge_rule NAME PARTS
+add_merge_rule() {
+	local makefile=$source_dir/$qualcomm_dts_path/Makefile
+	local merge_rule="$1-dtbs := $2"
+
+	if ! grep --quiet --line-regexp --fixed-strings "$merge_rule" "$makefile"; then
 		{
 			echo
-			echo "dtb-\$(CONFIG_ARCH_QCOM) += $board-merged.dtb"
+			echo "dtb-\$(CONFIG_ARCH_QCOM) += $1.dtb"
 			echo "$merge_rule"
-		} >> "$kernel_dts_dir/Makefile"
+		} >> "$makefile"
 	fi
 }
 
@@ -423,6 +454,7 @@ compile() {
 #
 #   boot/vmlinuz-<version>                    the kernel
 #   boot/dtbs/qcom/<board>-<version>.dtb      the device trees
+#   boot/dtbs/qcom/<board>-<overlay>-<version>.dtbo   the optional overlays
 #   usr/lib/modules/<version>/                the modules
 package() {
 	# The full version name, such as 7.3.9-msm8916-nobara
@@ -466,6 +498,7 @@ package_device_trees() {
 	local kernel_version=$1
 	local boards
 	local board
+	local overlay
 
 	boards=$(list_boards)
 
@@ -473,6 +506,11 @@ package_device_trees() {
 		install -D \
 			"$build_dir/$qualcomm_dts_path/$(finished_dtb "$board")" \
 			"$package_dir/boot/dtbs/qcom/$board-$kernel_version.dtb"
+		for overlay in $(list_optional_overlays "$board"); do
+			install -D \
+				"$build_dir/$qualcomm_dts_path/$board-$overlay.dtbo" \
+				"$package_dir/boot/dtbs/qcom/$board-$overlay-$kernel_version.dtbo"
+		done
 	done
 }
 
