@@ -16,7 +16,8 @@ kernel and the system, a script on your computer adds your settings, and you fla
 | **Start-up** | about 12 seconds |
 | **In use when idle** | about 100 MB of RAM and 280 MB of storage |
 
-**Contents:** [What works](#what-works) · [Quick start](#quick-start) · [Settings](#settings) ·
+**Contents:** [What works](#what-works) · [Quick start](#quick-start) ·
+[Changing the system](#changing-the-system-on-a-stick) · [Settings](#settings) ·
 [Using the dongle](#using-the-dongle) · [If something goes wrong](#if-something-goes-wrong) ·
 [The bootloader](#the-bootloader) · [How it works](#how-it-works) · [Changing things](#changing-things)
 
@@ -41,8 +42,8 @@ kernel and the system, a script on your computer adds your settings, and you fla
 
 ### What you need
 
-- **An HMUF02 stick** that already has the lk1st bootloader, a 64 MB partition named `boot` and a partition named
-  `rootfs`. This project does not turn a factory-fresh stick into one: see [The bootloader](#the-bootloader).
+- **An HMUF02 stick** that either runs this Debian already, or still has Android. Android needs one thing more:
+  [a reference](#from-android-to-debian).
 - **A Linux computer** with `e2fsprogs`, `util-linux`, the OpenSSH client and [`gh`](https://cli.github.com), logged in
   to GitHub. No root, no QEMU.
 - **[`edl`](https://github.com/bkerler/edl)** to read and write the stick in Qualcomm's emergency download mode (EDL).
@@ -74,11 +75,14 @@ It shows what is installed, for example:
 System:      Android
 Version:     Android 4.4.4
 Model:       HiMI_UFI
-Bootloader:  not lk1st, probably from the factory
+Bootloader:  factory
+Chip serial: 0x01234567
 Signatures:  probably not checked, so it can run other bootloaders
 ```
 
-Then it asks what to include. **Answer `y` to every question.** Only then can you go back to what you have now. It takes
+To see only this, without a backup, run `scripts/edl-utils.sh info`.
+
+Then the backup script asks what to include. **Answer `y` to every question.** Only then can you go back to what you have now. It takes
 about 6 minutes.
 
 | Part | In the backup |
@@ -87,7 +91,8 @@ about 6 minutes.
 | Calibration data and IMEI | always |
 | Bootloader, boot partition, Android or Debian | if you answer `y` |
 
-The backup is in `~/dongle-backups/my-stick-<date>-<time>/`. Its `README.txt` tells how to write it back.
+The backup is in `~/dongle-backups/my-stick-<date>-<time>/`. Its `README.txt` describes the stick, and
+tells how to [write it back](#back-to-a-backup).
 
 > [!IMPORTANT]
 > Copy that folder to a second place, such as a USB drive. Keep it private, and never write one stick's calibration
@@ -126,20 +131,26 @@ images are ready a few seconds after that, in `out/images/<date>-<time>/`.
 > The images and `dongle.conf` contain your Wi-Fi password, and the images also the dongle's private SSH key. Git
 > ignores them. Never publish them.
 
-### 4. Flash
+### 4. Write the images
 
 > [!WARNING]
-> This replaces everything in the `boot` and `rootfs` partitions. Do not do it with a stick that still has Android: it
-> does not have the partitions and firmware that Debian needs, and would not start.
+> This replaces the system on the stick, and everything that is stored on it.
 
-Put the stick in EDL mode again. The script of step 3 prints these commands with the right directory:
+Put the stick in EDL mode again. The script of step 3 prints this command with the right directory:
 
 ```bash
-cd out/images/<date>-<time>
-edl w boot   boot.img
-edl w rootfs debian-rootfs.img
-edl reset
+scripts/write-edl-images.sh write-images --img-dir out/images/<date>-<time>
 ```
+
+It looks at what is on the stick and decides what to do:
+
+| On the stick now | What is replaced |
+|---|---|
+| This Debian | The partitions `boot` and `rootfs`. The rest stays |
+| Android | Everything, except the stick's own calibration data and IMEI. See [From Android to Debian](#from-android-to-debian) |
+
+First it shows the plan. It writes nothing until you type a word to confirm. Then it reads everything back, and restarts
+the stick only if all of it is right.
 
 ### 5. Log in
 
@@ -150,6 +161,51 @@ ssh debian@<address>
 ```
 
 The first login asks you to choose a password.
+
+## Changing the system on a stick
+
+### From Android to Debian
+
+Debian needs other partitions and other low-level firmware than Android. That firmware belongs to Qualcomm, so it is not
+part of this project. You take it from another HMUF02 that already runs this Debian, the **reference**.
+
+> [!NOTE]
+> If all your sticks still have Android, this project alone cannot convert them.
+
+1. Back up the reference stick with `scripts/dongle-edl-backup.sh reference`. Say yes to the bootloader; the system is
+   not needed.
+2. Back up the Android stick, and answer `y` to every question. Do not let Android start after that.
+3. Build the images and write them, as in steps 2 to 4 above.
+
+The script finds both backups in `~/dongle-backups`. You can also name them with `--reference-dir` and `--backup-dir`.
+
+> [!CAUTION]
+> Only for boards with `HMUF02` printed on them. Make sure that you can enter EDL mode with the button on the stick: it is
+> the way back if something fails.
+>
+> These steps have converted a real stick. `write-edl-images.sh`, which now does them for you, has so far only been
+> tested with copies of a stick's storage.
+
+### Back to a backup
+
+```bash
+scripts/write-edl-images.sh restore-backup --backup-dir ~/dongle-backups/my-stick-<date>-<time>
+```
+
+If the stick has other partitions now, the old partition table is restored too. This is how a stick goes back from Debian
+to Android. It needs a complete backup and takes about 12 minutes. The script refuses the backup of another stick.
+
+This too has so far only been tested with copies of a stick's storage.
+
+### Without questions
+
+With `-y`, the scripts ask nothing:
+
+| Script | With `-y` |
+|---|---|
+| `dongle-edl-backup.sh` | Backs up every partition |
+| `make-edl-images.sh` | Downloads the latest builds, and lets every SSH key log in whose private part is on your computer |
+| `write-edl-images.sh` | **Starts writing at once.** It still stops if a backup may be from another stick, or if the Wi-Fi firmware is different from the reference |
 
 ## Settings
 
@@ -210,7 +266,7 @@ picocom /dev/ttyACM0        # Ctrl-A, then Ctrl-X, to leave
 | Not on the Wi-Fi | Open the USB serial console and run `nmcli device` and `journalctl -b -u NetworkManager` |
 | SSH refuses your key | On the serial console: `passwd debian`, then log in with that password |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | Expected after flashing with a new identity: `ssh-keygen -R <address>` |
-| Does not start at all | Flash the last `boot.img` that worked, or write your [backup](#1-back-up-your-stick) back. There is no fallback kernel on the stick |
+| Does not start at all | Flash the last `boot.img` that worked, or write your [backup](#back-to-a-backup) back. There is no fallback kernel on the stick |
 
 ## The bootloader
 
@@ -257,8 +313,7 @@ To go back, enter EDL mode and run `edl w aboot backup-aboot.img`.
 - It is signed with a public test key. Sticks that insist on the manufacturer's signature do not start with it.
 - lk1st 23.1 needs a `label` line in `/boot/extlinux/extlinux.conf`. `make-edl-images.sh` writes one. Add it yourself if
   your file is older, *before* you flash the bootloader.
-- It is not enough for a factory-fresh stick. That also needs other partitions and Qualcomm firmware, which are not
-  part of this project.
+- It is not enough for a stick with Android. See [From Android to Debian](#from-android-to-debian).
 
 ## How it works
 
@@ -275,13 +330,14 @@ flowchart LR
     R -- Debian --> M
     M --> B[boot.img]
     M --> D[debian-rootfs.img]
-    B -- EDL --> S[(Dongle)]
-    D -- EDL --> S
+    B --> W[write-edl-images.sh]
+    D --> W
+    W -- EDL --> S[(Dongle)]
 ```
 
 The GitHub builds are public, so they contain nothing personal. Your settings are added on your own computer. The Wi-Fi
 firmware is Qualcomm's and not part of this project: the stick loads it from its own `modem` and `persist` partitions,
-which flashing does not touch.
+which an update does not touch.
 
 When the stick starts, lk1st reads `extlinux/extlinux.conf` from the `boot` partition. It loads the kernel and device
 tree named there, and the kernel starts Debian from the `rootfs` partition.
@@ -304,7 +360,9 @@ msm8916-debian
 │   ├── build-debian-rootfs.sh     build → verify → package
 │   ├── build-lk1st-bootloader.sh  fetch → compile → sign → package
 │   ├── dongle-edl-backup.sh       backs up a stick to your computer
-│   └── make-edl-images.sh         builds the two images on your computer
+│   ├── edl-utils.sh               shows what is on a stick; functions for the EDL scripts
+│   ├── make-edl-images.sh         builds the two images on your computer
+│   └── write-edl-images.sh        writes the images, or a backup, to a stick
 └── .github/workflows              run the three build scripts on GitHub
 ```
 

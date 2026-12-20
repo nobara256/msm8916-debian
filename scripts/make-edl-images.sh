@@ -3,10 +3,13 @@
 # Build the two images to flash onto the dongle in EDL mode. Runs on your
 # computer, without root.
 #
-# Usage: scripts/make-edl-images.sh [CONFIG_FILE]
+# Usage: scripts/make-edl-images.sh [-y] [CONFIG_FILE]
 #
 # CONFIG_FILE is dongle.conf in the repository, unless you name another one. Copy
 # dongle.conf.example to dongle.conf and fill it in first.
+#
+# With -y, it asks nothing. It downloads the latest builds if they are not here yet,
+# and lets all SSH keys log in whose private part is on this computer too.
 #
 # The images go to a new directory, out/images/<date>-<time>/:
 #
@@ -20,7 +23,7 @@
 # The images hold your Wi-Fi password and the dongle's private SSH host key, so
 # only you can read them. Never publish them.
 #
-# This script never flashes anything. It prints the commands for that at the end.
+# This script never flashes anything. It prints the command for that at the end.
 
 # Stop at the first error, also inside functions and pipes, and treat unset
 # variables as errors.
@@ -38,7 +41,18 @@ umask 077
 # ------------------------------------------------------------------------------
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
-config_file=${1:-$repo_dir/dongle.conf}
+
+# Read the arguments: the option -y, and the config file.
+assume_yes=
+config_file=
+for argument in "$@"; do
+	case $argument in
+		-y | --yes) assume_yes=yes ;;
+		-*)         echo "usage: $0 [-y] [CONFIG_FILE]" >&2; exit 1 ;;
+		*)          config_file=$argument ;;
+	esac
+done
+config_file=${config_file:-$repo_dir/dongle.conf}
 
 downloads_dir=$repo_dir/out/downloads
 images_dir=$repo_dir/out/images/$(date +%Y-%m-%d-%H%M%S)
@@ -94,11 +108,16 @@ headline() {
 	echo "== $*"
 }
 
-# Ask a yes/no question. Anything but "y" or "yes" means no.
+# Ask a yes/no question. Anything but "y" or "yes" means no. With the option -y, the
+# answer is yes without asking.
 # Usage: if ask "Question?"; then ...
 ask() {
 	local answer=
 
+	if [ "$assume_yes" = yes ]; then
+		echo "$1 yes (-y)"
+		return 0
+	fi
 	read -r -p "$1 [y/N] " answer || echo
 	[[ ${answer,,} == y || ${answer,,} == yes ]]
 }
@@ -261,6 +280,11 @@ choose_login_keys() {
 	for public_key in "$HOME"/.ssh/*.pub; do
 		# Skip if there is none, or if it is not really a public key.
 		if ! ssh-keygen -l -f "$public_key" > /dev/null 2>&1; then
+			continue
+		fi
+		# Without the private part, it may be the key of somebody else.
+		if [ "$assume_yes" = yes ] && [ ! -f "${public_key%.pub}" ]; then
+			echo "Skipped $(basename "$public_key"): its private part is not here"
 			continue
 		fi
 		if ask "Copy $(basename "$public_key") to the dongle?"; then
@@ -728,10 +752,7 @@ finish() {
 	headline "To flash, with the dongle in EDL mode"
 	echo "This replaces the system on the dongle, and everything that is stored on it."
 	echo
-	echo "  cd $images_dir"
-	echo "  edl w boot boot.img"
-	echo "  edl w rootfs debian-rootfs.img"
-	echo "  edl reset"
+	echo "  scripts/write-edl-images.sh write-images --img-dir $images_dir"
 }
 
 
