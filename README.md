@@ -1,6 +1,6 @@
 # msm8916-debian
 
-Debian 13 and a current Linux kernel for cheap 4G modem sticks with Qualcomm's MSM8916 chip. GitHub builds the
+Debian 13 and a current Linux kernel for cheap 4G modem dongles with Qualcomm's MSM8916 chip. GitHub builds the
 kernel and the system, a script on your computer adds your settings, and you flash two images.
 
 [![kernel](https://github.com/nobara256/msm8916-debian/actions/workflows/kernel.yml/badge.svg)](https://github.com/nobara256/msm8916-debian/actions/workflows/kernel.yml)
@@ -17,7 +17,7 @@ kernel and the system, a script on your computer adds your settings, and you fla
 | **In use when idle** | about 100 MB of RAM and 280 MB of storage |
 
 **Contents:** [What works](#what-works) · [Quick start](#quick-start) ·
-[Changing the system](#changing-the-system-on-a-stick) · [Settings](#settings) ·
+[Changing the system](#changing-the-system-on-a-dongle) · [Settings](#settings) ·
 [Using the dongle](#using-the-dongle) · [If something goes wrong](#if-something-goes-wrong) ·
 [The bootloader](#the-bootloader) · [How it works](#how-it-works) · [Changing things](#changing-things)
 
@@ -37,20 +37,20 @@ kernel and the system, a script on your computer adds your settings, and you fla
 ## Quick start
 
 > [!WARNING]
-> **Back up your stick first, before you change anything: step 1.** Some of its data, such as the IMEI and the radio
-> calibration, exists only on that one stick. If it is lost, nobody can give it back to you.
+> **Back up your dongle first, before you change anything: step 1.** Some of its data, such as the IMEI and the radio
+> calibration, exists only on that one dongle. If it is lost, nobody can give it back to you.
 
 ### What you need
 
-- **An HMUF02 stick** that either runs this Debian already, or still has Android. Android needs one thing more:
+- **An HMUF02 dongle** that either runs this Debian already, or still has Android. Android needs one thing more:
   [a reference](#from-android-to-debian).
 - **A Linux computer** with `e2fsprogs`, `util-linux`, the OpenSSH client and [`gh`](https://cli.github.com), logged in
   to GitHub. No root, no QEMU.
-- **[`edl`](https://github.com/bkerler/edl)** to read and write the stick in Qualcomm's emergency download mode (EDL).
+- **[`edl`](https://github.com/bkerler/edl)** to read and write the dongle in Qualcomm's emergency download mode (EDL).
 
-### 1. Back up your stick
+### 1. Back up your dongle
 
-Do this for every stick, also for one that still has Android. The script only reads, so it cannot break anything.
+Do this for every dongle, also for one that still has Android. The script only reads, so it cannot break anything.
 
 **Get this project:**
 
@@ -59,13 +59,13 @@ git clone https://github.com/nobara256/msm8916-debian.git
 cd msm8916-debian
 ```
 
-**Put the stick in EDL mode:** hold its button while you plug it into the computer. Connect only one stick. `lsusb` then
+**Put the dongle in EDL mode:** hold its button while you plug it into the computer. Connect only one dongle. `lsusb` then
 shows `05c6:9008`.
 
-**Start the backup,** with a name for this stick:
+**Start the backup,** with a name for this dongle:
 
 ```bash
-scripts/dongle-edl-backup.sh my-stick
+scripts/dongle-edl-backup.sh my-dongle
 ```
 
 It shows what is installed, for example:
@@ -91,12 +91,12 @@ about 6 minutes.
 | Calibration data and IMEI | always |
 | Bootloader, boot partition, Android or Debian | if you answer `y` |
 
-The backup is in `~/dongle-backups/my-stick-<date>-<time>/`. Its `README.txt` describes the stick, and
+The backup is in `~/dongle-backups/my-dongle-<date>-<time>/`. Its `README.txt` describes the dongle, and
 tells how to [write it back](#back-to-a-backup).
 
 > [!IMPORTANT]
-> Copy that folder to a second place, such as a USB drive. Keep it private, and never write one stick's calibration
-> data to another stick.
+> Copy that folder to a second place, such as a USB drive. Keep it private, and never write one dongle's calibration
+> data to another dongle.
 
 <details>
 <summary><b>"this program is missing on your computer: edl"</b></summary>
@@ -118,14 +118,15 @@ nano dongle.conf
 
 Your Wi-Fi name and password are enough. [Settings](#settings) lists the rest.
 
-### 3. Build the images
+### 3. Prepare the images
 
 ```bash
-scripts/make-edl-images.sh
+scripts/prepare-edl-images.sh
 ```
 
-It asks which of your SSH keys may log in, and asks again before it downloads the latest builds (about 120 MB). The
-images are ready a few seconds after that, in `~/msm8916-debian-dongle/images/<date>-<time>/`.
+It asks which of your SSH keys may log in. Then it finds the latest kernel, Debian and bootloader builds, and asks once
+before it downloads what you do not have yet (about 120 MB). The images are ready a few seconds after that, in
+`~/msm8916-debian-dongle/images/<date>-<time>/`, together with the bootloader.
 
 > [!CAUTION]
 > The images and `dongle.conf` contain your Wi-Fi password, and the images also the dongle's private SSH key. Git
@@ -134,27 +135,27 @@ images are ready a few seconds after that, in `~/msm8916-debian-dongle/images/<d
 ### 4. Write the images
 
 > [!WARNING]
-> This replaces the system on the stick, and everything that is stored on it.
+> This replaces the system on the dongle, and everything that is stored on it.
 
-Put the stick in EDL mode again. The script of step 3 prints this command with the right directory:
+Put the dongle in EDL mode again. The script of step 3 prints this command with the right directory:
 
 ```bash
 scripts/write-edl-images.sh write-images --img-dir ~/msm8916-debian-dongle/images/<date>-<time>
 ```
 
-It looks at what is on the stick and decides what to do:
+It looks at what is on the dongle and decides what to do:
 
-| On the stick now | What is replaced |
+| On the dongle now | What is replaced |
 |---|---|
 | This Debian | The partitions `boot` and `rootfs`. The rest stays |
-| Android | Everything, except the stick's own calibration data and IMEI. See [From Android to Debian](#from-android-to-debian) |
+| Android | Everything, except the dongle's own calibration data and IMEI. See [From Android to Debian](#from-android-to-debian) |
 
 First it shows the plan. It writes nothing until you type a word to confirm. Then it reads everything back, and restarts
-the stick only if all of it is right.
+the dongle only if all of it is right.
 
 ### 5. Log in
 
-Give the first start a minute. Find the stick's address on your router's settings page, then:
+Give the first start a minute. Find the dongle's address on your router's settings page, then:
 
 ```bash
 ssh debian@<address>
@@ -162,52 +163,46 @@ ssh debian@<address>
 
 The first login asks you to choose a password.
 
-## Changing the system on a stick
+## Changing the system on a dongle
 
 ### From Android to Debian
 
 Debian needs other partitions and other firmware than Android:
 
-| Partition | What it is | Where it comes from |
+| Part | What it is | Where it comes from |
 |---|---|---|
-| `aboot` | lk1st, the bootloader | The `lk1st-bootloader` build of this project |
+| `aboot` | lk1st, the bootloader | The `lk1st-bootloader` build of this project. Step 3 puts it next to the images |
 | `hyp` | `qhypstub`, a small program that runs before it | The same build |
 | `sbl1`, `rpm`, `tz` | Low-level firmware that belongs to Qualcomm, and is not part of this project | Another HMUF02 that already runs this Debian, the **reference** |
+| Partition table | A GPT with 14 partitions. `rootfs` gets all the space that is left | [`dongle/msm8916-hmuf02-v5-gpt-layout.sfdisk`](dongle/msm8916-hmuf02-v5-gpt-layout.sfdisk) |
 
 > [!NOTE]
-> If all your sticks still have Android, this project alone cannot convert them.
+> If all your dongles still have Android, this project alone cannot convert them.
 
-1. Back up the reference stick with `scripts/dongle-edl-backup.sh reference`. You can say no to every question: what is
+1. Back up the reference dongle with `scripts/dongle-edl-backup.sh reference`. You can say no to every question: what is
    needed is always included.
-2. Download the bootloader build:
+2. Back up the Android dongle, and answer `y` to every question. Do not let Android start after that.
+3. Prepare the images and write them, as in steps 2 to 4 above.
 
-   ```bash
-   gh run download --repo nobara256/msm8916-debian --name lk1st-bootloader --dir ~/msm8916-debian-dongle/downloads/lk1st-bootloader
-   ```
-
-3. Back up the Android stick, and answer `y` to every question. Do not let Android start after that.
-4. Build the images and write them, as in steps 2 to 4 above.
-
-The script finds both backups in `~/dongle-backups`, and the download in `~/msm8916-debian-dongle/downloads/lk1st-bootloader`. You can also name them
-with `--reference-dir`, `--backup-dir` and `--bootloader-dir`.
+The script finds both backups in `~/dongle-backups`. You can also name them with `--reference-dir` and `--backup-dir`.
 
 > [!CAUTION]
-> Only for boards with `HMUF02` printed on them. Make sure that you can enter EDL mode with the button on the stick: it is
+> Only for boards with `HMUF02` printed on them. Make sure that you can enter EDL mode with the button on the dongle: it is
 > the way back if something fails.
 >
-> These steps have converted a real stick. `write-edl-images.sh`, which now does them for you, has so far only been
-> tested with copies of a stick's storage.
+> These steps have converted a real dongle. `write-edl-images.sh`, which now does them for you, has so far only been
+> tested with copies of a dongle's storage.
 
 ### Back to a backup
 
 ```bash
-scripts/write-edl-images.sh restore-backup --backup-dir ~/dongle-backups/my-stick-<date>-<time>
+scripts/write-edl-images.sh restore-backup --backup-dir ~/dongle-backups/my-dongle-<date>-<time>
 ```
 
-If the stick has other partitions now, the old partition table is restored too. This is how a stick goes back from Debian
-to Android. It needs a complete backup and takes about 12 minutes. The script refuses the backup of another stick.
+If the dongle has other partitions now, the old partition table is restored too. This is how a dongle goes back from Debian
+to Android. It needs a complete backup and takes about 12 minutes. The script refuses the backup of another dongle.
 
-This too has so far only been tested with copies of a stick's storage.
+This too has so far only been tested with copies of a dongle's storage.
 
 ### Without questions
 
@@ -216,8 +211,8 @@ With `-y`, the scripts ask nothing:
 | Script | With `-y` |
 |---|---|
 | `dongle-edl-backup.sh` | Backs up every partition |
-| `make-edl-images.sh` | Downloads the latest builds, and lets every SSH key log in whose private part is on your computer |
-| `write-edl-images.sh` | **Starts writing at once.** It still stops if a backup may be from another stick, or if the Wi-Fi firmware is different from the reference |
+| `prepare-edl-images.sh` | Downloads the latest builds, and lets every SSH key log in whose private part is on your computer |
+| `write-edl-images.sh` | **Starts writing at once.** It still stops if a backup may be from another dongle, or if the Wi-Fi firmware is different from the reference |
 
 ## Settings
 
@@ -237,6 +232,7 @@ is required.
 | `SSH_HOST_KEY` | `'~/.ssh/dongle_host_key'` | a new SSH identity for every build |
 | `EXTRA_KERNEL_CMDLINE` | `'quiet'` | nothing extra |
 | `KERNEL_TARBALL`, `ROOTFS_TARBALL` | `'~/Downloads/linux-….tar.gz'` | the latest GitHub builds |
+| `BOOTLOADER_DIR` | `'~/Downloads/lk1st-bootloader'` | the latest GitHub build |
 
 > [!TIP]
 > Keep the `ssh_host_ed25519_key` of your first build and set `SSH_HOST_KEY` to it. Otherwise your computer warns you
@@ -252,9 +248,9 @@ is required.
 | `root` | automatically, on the serial consoles only | everything |
 
 > [!IMPORTANT]
-> Anyone who can plug the stick into a computer gets a root shell over USB serial.
+> Anyone who can plug the dongle into a computer gets a root shell over USB serial.
 
-**USB serial console.** Plug the stick into a computer. This works without Wi-Fi:
+**USB serial console.** Plug the dongle into a computer. This works without Wi-Fi:
 
 ```bash
 picocom /dev/ttyACM0        # Ctrl-A, then Ctrl-X, to leave
@@ -265,17 +261,17 @@ picocom /dev/ttyACM0        # Ctrl-A, then Ctrl-X, to leave
 
 **Good to know**
 
-- To unplug the stick safely, run `sudo halt` and wait 10 seconds. `sudo poweroff` does not keep it off: it starts again
+- To unplug the dongle safely, run `sudo halt` and wait 10 seconds. `sudo poweroff` does not keep it off: it starts again
   while it has USB power.
 - `/` grows to fill its partition at the first start.
-- A hardware watchdog restarts the stick if the system hangs for 30 seconds.
+- A hardware watchdog restarts the dongle if the system hangs for 30 seconds.
 - Logs may take up to 64 MB, and are written to storage every 15 seconds.
 
 ### Turn on the 4G modem
 
 > [!WARNING]
-> Nobody has tested this yet. The modem takes 86 MB of memory. With a mistake in `extlinux.conf` the stick does not start,
-> and you need EDL mode to repair it. [Back up your stick](#1-back-up-your-stick) first, also because the modem uses the
+> Nobody has tested this yet. The modem takes 86 MB of memory. With a mistake in `extlinux.conf` the dongle does not start,
+> and you need EDL mode to repair it. [Back up your dongle](#1-back-up-your-dongle) first, also because the modem uses the
 > partitions with your calibration data.
 
 This needs lk1st 23.1, and a kernel build that has the file `/boot/dtbs/qcom/msm8916-hmuf02-v5-modem-<version>.dtbo`.
@@ -315,7 +311,7 @@ To turn it off again, remove that line and restart.
 | Not on the Wi-Fi | Open the USB serial console and run `nmcli device` and `journalctl -b -u NetworkManager` |
 | SSH refuses your key | On the serial console: `passwd debian`, then log in with that password |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | Expected after flashing with a new identity: `ssh-keygen -R <address>` |
-| Does not start at all | Flash the last `boot.img` that worked, or write your [backup](#back-to-a-backup) back. There is no fallback kernel on the stick |
+| Does not start at all | Flash the last `boot.img` that worked, or write your [backup](#back-to-a-backup) back. There is no fallback kernel on the dongle |
 
 ## The bootloader
 
@@ -323,20 +319,19 @@ lk1st is the program that loads the kernel from the `boot` partition. It is in a
 **most updates do not touch it**. Skip this section unless you want a newer lk1st.
 
 > [!CAUTION]
-> With a bad bootloader the stick does not start, and only EDL mode can repair it. Before you flash one, make sure that
-> you can enter EDL mode with the button or contacts on the stick. A command such as `reboot edl` does not help when
+> With a bad bootloader the dongle does not start, and only EDL mode can repair it. Before you flash one, make sure that
+> you can enter EDL mode with the button or contacts on the dongle. A command such as `reboot edl` does not help when
 > the system no longer starts.
 
-1. Download the latest build. Its version and sources are in the file `SOURCE`. The file for this partition is
+1. Run `scripts/prepare-edl-images.sh`. It puts the latest build next to the images. The file for this partition is
    `lk1st-….mbn`.
 
    ```bash
-   gh run download --repo nobara256/msm8916-debian --name lk1st-bootloader --dir ~/msm8916-debian-dongle/downloads/lk1st-bootloader
-   cd ~/msm8916-debian-dongle/downloads/lk1st-bootloader
+   cd ~/msm8916-debian-dongle/images/<date>-<time>
    sha256sum -c SHA256SUMS
    ```
 
-2. Put the stick in EDL mode, and make a backup of the bootloader that works:
+2. Put the dongle in EDL mode, and make a backup of the bootloader that works:
 
    ```bash
    edl r aboot backup-aboot.img
@@ -349,7 +344,7 @@ lk1st is the program that loads the kernel from the `boot` partition. It is in a
    edl reset
    ```
 
-4. On the stick, check the version:
+4. On the dongle, check the version:
 
    ```bash
    cat /proc/device-tree/chosen/lk2nd,version
@@ -359,13 +354,13 @@ To go back, enter EDL mode and run `edl w aboot backup-aboot.img`.
 
 **Good to know**
 
-- The download also has `qhypstub-msm8916.mbn`, for the partition `hyp`. This small program runs before lk1st and leaves
-  the processor's virtualization features to Linux. A stick that runs this Debian has it already, so do not flash it.
+- The directory also has `qhypstub-msm8916.mbn`, for the partition `hyp`. This small program runs before lk1st and leaves
+  the processor's virtualization features to Linux. A dongle that runs this Debian has it already, so do not flash it.
 - The build is for the UZ801 v3 board, which the HMUF02 is based on. Do not flash it on other boards.
-- Both are signed with a public test key. Sticks that insist on the manufacturer's signature do not start with them.
-- lk1st 23.1 needs a `label` line in `/boot/extlinux/extlinux.conf`. `make-edl-images.sh` writes one. Add it yourself if
+- Both are signed with a public test key. Dongles that insist on the manufacturer's signature do not start with them.
+- lk1st 23.1 needs a `label` line in `/boot/extlinux/extlinux.conf`. `prepare-edl-images.sh` writes one. Add it yourself if
   your file is older, *before* you flash the bootloader.
-- It is not enough for a stick with Android. See [From Android to Debian](#from-android-to-debian).
+- It is not enough for a dongle with Android. See [From Android to Debian](#from-android-to-debian).
 
 ## How it works
 
@@ -374,24 +369,28 @@ flowchart LR
     subgraph github [GitHub Actions]
         K[build-kernel.sh]
         R[build-debian-rootfs.sh]
+        L[build-lk1st-bootloader.sh]
     end
     subgraph computer [Your computer]
-        C[dongle.conf] --> M[make-edl-images.sh]
+        C[dongle.conf] --> M[prepare-edl-images.sh]
     end
     K -- kernel, modules --> M
     R -- Debian --> M
+    L -- lk1st, qhypstub --> M
     M --> B[boot.img]
     M --> D[debian-rootfs.img]
     B --> W[write-edl-images.sh]
     D --> W
+    M --> X[lk1st, qhypstub]
+    X -- only for Android dongles --> W
     W -- EDL --> S[(Dongle)]
 ```
 
 The GitHub builds are public, so they contain nothing personal. Your settings are added on your own computer. The Wi-Fi
-firmware is Qualcomm's and not part of this project: the stick loads it from its own `modem` and `persist` partitions,
+firmware is Qualcomm's and not part of this project: the dongle loads it from its own `modem` and `persist` partitions,
 which an update does not touch.
 
-When the stick starts, lk1st reads `extlinux/extlinux.conf` from the `boot` partition. It loads the kernel and device
+When the dongle starts, lk1st reads `extlinux/extlinux.conf` from the `boot` partition. It loads the kernel and device
 tree named there, and the kernel starts Debian from the `rootfs` partition.
 
 ### Files
@@ -402,6 +401,8 @@ msm8916-debian
 ├── debian
 │   ├── packages-list              packages to install
 │   └── rootfs/                    files copied to / as they are
+├── dongle
+│   └── <board>-gpt-layout.sfdisk  the partitions, for dongles that still have Android
 ├── kernel
 │   ├── config/linux-X.Y.config    kernel configuration, one for each major.minor version
 │   ├── dts/<board>.dts            device tree: what hardware the board has
@@ -412,10 +413,10 @@ msm8916-debian
 │   ├── build-kernel.sh            fetch → patch → configure → dtb → compile → package
 │   ├── build-debian-rootfs.sh     build → verify → package
 │   ├── build-lk1st-bootloader.sh  fetch → compile → sign → package
-│   ├── dongle-edl-backup.sh       backs up a stick to your computer
-│   ├── edl-utils.sh               shows what is on a stick; functions for the EDL scripts
-│   ├── make-edl-images.sh         builds the two images on your computer
-│   └── write-edl-images.sh        writes the images, or a backup, to a stick
+│   ├── dongle-edl-backup.sh       backs up a dongle to your computer
+│   ├── edl-utils.sh               shows what is on a dongle; functions for the EDL scripts
+│   ├── prepare-edl-images.sh      downloads the builds, and makes the images with your settings
+│   └── write-edl-images.sh        writes the images, or a backup, to a dongle
 └── .github/workflows              run the three build scripts on GitHub
 ```
 
@@ -424,9 +425,9 @@ The scripts keep everything they download or create out of this repository:
 ```
 ~/msm8916-debian-dongle
 ├── downloads                      builds from GitHub
-├── images/<date>-<time>           boot.img and debian-rootfs.img
+├── images/<date>-<time>           boot.img, debian-rootfs.img and the bootloader
 └── build                          only if you run a build script on your own computer
-~/dongle-backups                   backups of your sticks
+~/dongle-backups                   backups of your dongles
 ```
 
 To use other places, set the variables `DONGLE_DIR` and `BACKUP_DIR`.
@@ -435,7 +436,7 @@ Every script starts with a description, followed by its settings. They are meant
 
 ## Changing things
 
-Fork this repository to run your own builds, and set `github_repo` in `scripts/make-edl-images.sh` to your fork.
+Fork this repository to run your own builds, and set `github_repo` in `scripts/prepare-edl-images.sh` to your fork.
 
 | Workflow | Script | Download | Time |
 |---|---|---|---|
@@ -495,7 +496,9 @@ Overlays in the subfolder `optional/` are not merged. They go to the boot partit
 <summary><b>Add another board</b></summary>
 
 1. Add its device tree as `kernel/dts/<board>.dts`. The kernel build includes every board in that folder.
-2. Set `board` and the partition sizes at the top of `scripts/make-edl-images.sh`.
+2. Set `board` and the partition sizes at the top of `scripts/prepare-edl-images.sh`.
+   If the board needs other partitions, write a layout file for it in `dongle/`, and set `layout_file` in
+   `scripts/write-edl-images.sh`.
 3. Set `board_compatible` and `board_device_tree` in `scripts/build-lk1st-bootloader.sh`, if you build the bootloader.
 </details>
 
@@ -504,7 +507,7 @@ Overlays in the subfolder `optional/` are not merged. They go to the boot partit
 - [msm8916-mainline](https://github.com/msm8916-mainline) for the kernel and the lk1st/lk2nd bootloader
 - [qhypstub](https://github.com/msm8916-mainline/qhypstub) by Stephan Gerhold, for the `hyp` partition
 - [postmarketOS](https://postmarketos.org) for the firmware loader and the base of the 6.12 kernel configuration
-- [OpenStick](https://github.com/OpenStick) for bringing Debian to these sticks
+- [OpenStick](https://github.com/OpenStick) for bringing Debian to these dongles
 
 ## License
 

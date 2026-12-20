@@ -6,28 +6,26 @@
 # Usage:
 #
 #   scripts/write-edl-images.sh write-images --img-dir DIR
-#       [--bootloader-dir DIR] [--reference-dir DIR] [--backup-dir DIR]
+#       [--reference-dir DIR] [--backup-dir DIR]
 #
-#       Install the images that make-edl-images.sh made. What happens depends on
-#       what is on the dongle now:
+#       Install the images that prepare-edl-images.sh made. What happens depends
+#       on what is on the dongle now:
 #
 #         our Debian   Only the partitions boot and rootfs are replaced.
 #         Android      The dongle is converted: new partition table, low-level
 #                      firmware, bootloader, boot and rootfs. It keeps its own
 #                      calibration data and IMEI.
 #
-#       A conversion needs three more things. The first is looked for in
-#       ~/msm8916-debian-dongle/downloads/lk1st-bootloader, the others in
-#       ~/dongle-backups, or you can name them:
+#       The bootloader is in DIR too. A conversion needs two more things. They are
+#       looked for in ~/dongle-backups, or you can name them:
 #
-#         --bootloader-dir  the download "lk1st-bootloader" from our GitHub builds,
-#                           with the bootloader lk1st, and qhypstub, which runs
-#                           before it.
 #         --backup-dir      the complete backup of this dongle. It is the way back.
 #         --reference-dir   a backup of another dongle of the same board that runs
-#                           our Debian. The partition table and the low-level
-#                           firmware sbl1, rpm and tz come from there. That firmware
-#                           belongs to Qualcomm, so it is not part of this project.
+#                           our Debian. The low-level firmware sbl1, rpm and tz
+#                           comes from there. It belongs to Qualcomm, so it is not
+#                           part of this project.
+#
+#       The new partition table is made from the layout file in dongle/.
 #
 #   scripts/write-edl-images.sh restore-backup --backup-dir DIR
 #
@@ -43,9 +41,9 @@
 # confirm, and you vouch that the board and the button are right. It still stops when
 # it is not sure that a backup is from this dongle, or that the firmware fits.
 #
-# In both cases the script first shows what is installed on the dongle and what it
-# is going to do. Without -y, it writes nothing until you type a word. Then it reads
-# everything back, and restarts the dongle only if all of it is right.
+# The script downloads nothing. It first shows what is installed on the dongle and
+# what it is going to do. Without -y, it writes nothing until you type a word. Then it
+# reads everything back, and restarts the dongle only if all of it is right.
 
 # Stop at the first error, also inside functions and pipes, and treat unset
 # variables as errors.
@@ -67,13 +65,13 @@ source "$(dirname "$0")/edl-utils.sh"
 # The name that is printed on the circuit board of the dongles this is for.
 board_name=HMUF02
 
-# Where the bootloader build comes from
-github_repo=nobara256/msm8916-debian
+# The partitions of our Debian, as input for sfdisk
+layout_file=$(cd "$(dirname "$0")/.." && pwd)/dongle/msm8916-hmuf02-v5-gpt-layout.sfdisk
 
 # Qualcomm's firmware, the same for every dongle of this board: from the reference.
 partitions_from_reference=(sbl1 tz rpm)
 
-# From our own bootloader build. A * stands for the version.
+# From our own bootloader build, which is next to the images. A * stands for the version.
 declare -A bootloader_files=(
 	[aboot]='lk1st-msm8916-hmuf02-v5-*.mbn'
 	[hyp]='qhypstub-msm8916.mbn'
@@ -99,9 +97,11 @@ write_files=()
 write_names=()
 write_texts=()
 
-# The new partition table and its copy. Empty when the old one stays.
+# The new partition table and its copy, and where they come from. Empty when the old
+# one stays.
 new_table=
 new_table_copy=
+new_table_text=
 
 # Set while the dongle is only partly written.
 dongle_is_changing=
@@ -333,6 +333,7 @@ plan_restore() {
 		fi
 		new_table=$backup_dir/partition-table.bin
 		new_table_copy=$backup_dir/partition-table-copy.bin
+		new_table_text=backup
 		plan_text="The partitions are different from the backup, so the partition table is restored too."
 	fi
 
@@ -384,7 +385,7 @@ check_images() {
 
 	boot_config=$(debugfs -R 'cat /extlinux/extlinux.conf' "$img_dir/boot.img" 2> /dev/null)
 	grep --quiet '^label ' <<< "$boot_config" ||
-		die "boot.img has no label in extlinux.conf, so lk1st would not start it. Make new images with make-edl-images.sh"
+		die "boot.img has no label in extlinux.conf, so lk1st would not start it. Make new images with prepare-edl-images.sh"
 	new_kernel=$(awk '$1 == "linux" { print $2; exit }' <<< "$boot_config" | clean_text)
 	new_host_name=$(debugfs -R 'cat /etc/hostname' "$img_dir/debian-rootfs.img" 2> /dev/null | clean_text)
 }
@@ -434,18 +435,14 @@ plan_conversion() {
 	check_calibration_data
 	check_signatures
 
-	[ -n "$bootloader_dir" ] || find_bootloader
-	echo "Bootloader:  $bootloader_dir"
 	prepare_bootloader
 
 	[ -n "$reference_dir" ] || find_reference
 	echo "Reference:   $reference_dir"
 	check_reference
 
-	new_table=$reference_dir/partition-table.bin
-	new_table_copy=$reference_dir/partition-table-copy.bin
+	make_partition_table
 	parse_partition_table "$new_table" "$new_table_copy" new_names new_first new_count
-	[ "$(layout_of "${new_names[@]}")" = debian ] || die "the reference is not from a dongle with our Debian"
 	for name in "${new_names[@]}"; do
 		known=" ${partitions_from_reference[*]} / ${partitions_from_backup[*]} "
 		if [ -n "${image_files[$name]:-}" ]; then
@@ -461,7 +458,7 @@ plan_conversion() {
 			file=$backup_dir/$name.img
 			add_write "${new_first[$name]}" "$file" "$name" 'its own, from the backup'
 		else
-			die "the reference has a partition that this script does not know: $name"
+			die "$layout_file has a partition that this script does not know: $name"
 		fi
 		if [ "$(stat --format=%s "$file")" -gt $((new_count[$name] * sector_bytes)) ]; then
 			die "$file is too big for its partition"
@@ -469,7 +466,7 @@ plan_conversion() {
 	done
 	if [ "${#new_names[@]}" != $((${#partitions_from_reference[@]} + ${#bootloader_files[@]} +
 		${#partitions_from_backup[@]} + ${#image_files[@]})) ]; then
-		die "the reference does not have all the partitions that Debian needs"
+		die "$layout_file does not have all the partitions that Debian needs"
 	fi
 
 	ask "Is $board_name printed on the circuit board of this dongle?" ||
@@ -495,13 +492,6 @@ find_own_backup() {
 	die "found no complete backup of this dongle in $BACKUP_DIR. Make one first with dongle-edl-backup.sh, and answer yes to every question"
 }
 
-# Use the bootloader download where README.md puts it.
-find_bootloader() {
-	bootloader_dir=$DONGLE_DIR/downloads/lk1st-bootloader
-	[ -d "$bootloader_dir" ] ||
-		die "there is no $bootloader_dir. Download it first: gh run download --repo $github_repo --name lk1st-bootloader --dir $bootloader_dir"
-}
-
 # Check lk1st and qhypstub. The dongle can only write whole sectors, so make copies
 # that are filled up with zeros: the files new-aboot and new-hyp in work_dir.
 prepare_bootloader() {
@@ -511,16 +501,40 @@ prepare_bootloader() {
 	for name in "${!bootloader_files[@]}"; do
 		# The pattern is not in quotes, so that the shell looks for the file.
 		# shellcheck disable=SC2206
-		found=("$bootloader_dir"/${bootloader_files[$name]})
+		found=("$img_dir"/${bootloader_files[$name]})
 		if [ "${#found[@]}" != 1 ] || [ ! -f "${found[0]}" ]; then
-			die "$bootloader_dir must have exactly one file ${bootloader_files[$name]}. Download the latest lk1st-bootloader build"
+			die "$img_dir must have exactly one file ${bootloader_files[$name]}, which Android dongles need. Make new images with prepare-edl-images.sh"
 		fi
-		check_directory "$bootloader_dir" "$(basename "${found[0]}")"
+		check_directory "$img_dir" "$(basename "${found[0]}")"
+		echo "Bootloader:  $(basename "${found[0]}")"
 		cp "${found[0]}" "$work_dir/new-$name"
 		truncate --size=%$sector_bytes "$work_dir/new-$name"
 	done
 	grep --quiet --text --fixed-strings lk1st-msm8916 "$work_dir/new-aboot" || die "the bootloader is not lk1st"
 	grep --quiet --text --fixed-strings qhypstub "$work_dir/new-hyp" || die "the file for hyp is not qhypstub"
+}
+
+# Make the partition table for Debian from the layout file, with new unique ids. The
+# results are the files new_table and new_table_copy.
+make_partition_table() {
+	local whole_disk=$work_dir/new-table-disk
+
+	[ -f "$layout_file" ] || die "the layout file $layout_file is missing"
+
+	# sfdisk wants a whole disk. This empty file is as big as the dongle's storage, but
+	# takes almost no space here.
+	truncate --size=$((storage_sectors * sector_bytes)) "$whole_disk"
+	sfdisk --quiet --no-reread --no-tell-kernel "$whole_disk" < "$layout_file" ||
+		die "sfdisk cannot make a partition table from $layout_file"
+	sfdisk --quiet --verify "$whole_disk" > /dev/null || die "the new partition table has errors"
+
+	new_table=$work_dir/new-table.bin
+	new_table_copy=$work_dir/new-table-copy.bin
+	new_table_text=$(basename "$layout_file")
+	dd if="$whole_disk" of="$new_table" bs="$sector_bytes" count="$table_sectors" status=none
+	dd if="$whole_disk" of="$new_table_copy" bs="$sector_bytes" \
+		skip=$((storage_sectors - table_copy_sectors)) count="$table_copy_sectors" status=none
+	rm -f "$whole_disk"
 }
 
 # Find the newest backup with everything that a conversion takes from a reference.
@@ -589,12 +603,18 @@ check_signatures() {
 	esac
 }
 
+# The firmware must come from a dongle that runs our Debian: that of Android does not
+# fit. The partitions in the backup tell.
 check_reference() {
+	local reference_names=()
+	local -A reference_first=()
+	local -A reference_count=()
+
 	check_directory "$reference_dir" partition-table.bin partition-table-copy.bin \
 		"${partitions_from_reference[@]/%/.img}" modem.img
-	if [ "$(storage_sectors_of "$reference_dir/partition-table.bin")" != "$storage_sectors" ]; then
-		die "the storage of this dongle has another size than that of the reference"
-	fi
+	parse_partition_table "$reference_dir/partition-table.bin" "$reference_dir/partition-table-copy.bin" \
+		reference_names reference_first reference_count
+	[ "$(layout_of "${reference_names[@]}")" = debian ] || die "the reference is not from a dongle with our Debian"
 	if ! cmp --quiet "$backup_dir/modem.img" "$reference_dir/modem.img"; then
 		echo "WARNING: the Wi-Fi firmware of this dongle is another version than that of the"
 		echo "reference. It may work, but nobody has tried this combination."
@@ -640,7 +660,7 @@ show_plan_and_confirm() {
 		printf '%-28s %5s MB  %s\n' "${write_names[$i]}" "$megabytes" "${write_texts[$i]}"
 	done
 	if [ -n "$new_table" ]; then
-		printf '%-28s %5s MB  %s\n' 'partition table' 1 "$(basename "$(dirname "$new_table")")"
+		printf '%-28s %5s MB  %s\n' 'partition table' 1 "$new_table_text"
 	fi
 
 	# What is read back needs space on this computer, one partition at a time.
@@ -738,7 +758,7 @@ clean_up() {
 
 usage() {
 	echo "Usage:" >&2
-	echo "  $0 write-images --img-dir DIR [--bootloader-dir DIR] [--reference-dir DIR] [--backup-dir DIR] [-y]" >&2
+	echo "  $0 write-images --img-dir DIR [--reference-dir DIR] [--backup-dir DIR] [-y]" >&2
 	echo "  $0 restore-backup --backup-dir DIR [-y]" >&2
 	exit 1
 }
@@ -756,7 +776,6 @@ shift
 img_dir=
 backup_dir=
 reference_dir=
-bootloader_dir=
 while [ $# -gt 0 ]; do
 	# Both "--option value" and "--option=value" are fine.
 	case $1 in
@@ -781,7 +800,6 @@ while [ $# -gt 0 ]; do
 
 	case $command$option in
 		write-images--img-dir) img_dir=$(existing_directory "$value") || exit 1 ;;
-		write-images--bootloader-dir) bootloader_dir=$(existing_directory "$value") || exit 1 ;;
 		write-images--reference-dir) reference_dir=$(existing_directory "$value") || exit 1 ;;
 		write-images--backup-dir | restore-backup--backup-dir) backup_dir=$(existing_directory "$value") || exit 1 ;;
 		*) usage ;;
@@ -794,7 +812,7 @@ else
 fi
 
 read -r -a edl <<< "$EDL_COMMAND"
-check_programs e2fsck
+check_programs e2fsck sfdisk
 check_dongle_in_edl_mode
 
 mkdir -p "$BACKUP_DIR"

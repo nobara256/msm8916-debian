@@ -17,7 +17,7 @@
 # venus but that still allows for WiFi and modem to work)
 #
 # From postmarketOS; the steps after "Set the new custom firmware path" were
-# added for this stick by the OpenStick image.
+# added for this dongle by the OpenStick image.
 #
 # msm-firmware-loader.service runs it once per boot, as root. Step by step:
 #   1. Mount a tmpfs (a filesystem in RAM) on $BASEDIR, with two directories:
@@ -208,7 +208,7 @@ find "$BASEDIR"/target/ \
 # (the kernel searches this directory before /lib/firmware)
 printf "%s" "$BASEDIR/target" > /sys/module/firmware_class/parameters/path
 
-# Additions for this stick:
+# Additions for this dongle:
 
 # Also copy the Wi-Fi calibration data to /lib/firmware, the kernel's normal
 # place, for drivers that do not find it through the custom path. Errors are

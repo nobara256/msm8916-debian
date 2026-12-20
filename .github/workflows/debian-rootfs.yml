@@ -3,7 +3,7 @@
 #
 # Download "debian-rootfs" has one tarball, lists of its packages and services,
 # and checksums. It contains nothing personal and no kernel.
-# scripts/make-edl-images.sh downloads it and adds both.
+# scripts/prepare-edl-images.sh downloads it and adds both.
 #
 # All the work is done by scripts/build-debian-rootfs.sh.
 

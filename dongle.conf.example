@@ -1,8 +1,8 @@
-# Settings for your dongle. They go into the images that make-edl-images.sh builds.
+# Settings for your dongle. They go into the images that prepare-edl-images.sh makes.
 #
 #   1. Copy this file:     cp dongle.conf.example dongle.conf
 #   2. Edit the copy:      nano dongle.conf
-#   3. Build the images:   scripts/make-edl-images.sh
+#   3. Make the images:    scripts/prepare-edl-images.sh
 #
 # Your copy holds your Wi-Fi password. Git ignores it, so it is never published.
 #
@@ -69,7 +69,9 @@ EXTRA_KERNEL_CMDLINE=''
 # What to build from
 # ------------------------------------------------------------------------------
 
-# Paths of the tarballs from the kernel and debian-rootfs workflows.
+# Paths of the tarballs from the kernel and debian-rootfs workflows, and of the
+# unpacked download of the lk1st-bootloader workflow.
 # Empty: use the latest successful builds. The script asks before downloading.
 KERNEL_TARBALL=''
 ROOTFS_TARBALL=''
+BOOTLOADER_DIR=''

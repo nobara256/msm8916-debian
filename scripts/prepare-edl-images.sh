@@ -1,9 +1,10 @@
 #!/bin/bash
 #
-# Build the two images to flash onto the dongle in EDL mode. Runs on your
-# computer, without root.
+# Prepare everything that write-edl-images.sh writes to the dongle in EDL mode:
+# download the latest builds from GitHub, and make the images with your settings.
+# Runs on your computer, without root.
 #
-# Usage: scripts/make-edl-images.sh [-y] [CONFIG_FILE]
+# Usage: scripts/prepare-edl-images.sh [-y] [CONFIG_FILE]
 #
 # CONFIG_FILE is dongle.conf in the repository, unless you name another one. Copy
 # dongle.conf.example to dongle.conf and fill it in first.
@@ -11,20 +12,25 @@
 # With -y, it asks nothing. It downloads the latest builds if they are not here yet,
 # and lets all SSH keys log in whose private part is on this computer too.
 #
-# The images go to a new directory, ~/msm8916-debian-dongle/images/<date>-<time>/. To
+# The downloads are the kernel, the Debian root filesystem and the bootloader. They
+# stay in ~/msm8916-debian-dongle/downloads/, so each build is downloaded only once.
+#
+# The results go to a new directory, ~/msm8916-debian-dongle/images/<date>-<time>/. To
 # use another place than ~/msm8916-debian-dongle, set the variable DONGLE_DIR.
 #
 #   boot.img              for the "boot" partition: kernel, device tree, boot config
 #   debian-rootfs.img     for the "rootfs" partition: Debian with your settings.
 #                         Only as big as needed; it grows to the whole partition
 #                         when the dongle boots.
-#   SHA256SUMS            their checksums
+#   lk1st-….mbn           the bootloader, and the small program that runs before it.
+#   qhypstub-….mbn        Only a dongle that still has Android needs these two.
+#   SHA256SUMS            the checksums of these four
 #   ssh_host_ed25519_key  the dongle's SSH identity, if a new one was made
 #
 # The images hold your Wi-Fi password and the dongle's private SSH host key, so
 # only you can read them. Never publish them.
 #
-# This script never flashes anything. It prints the command for that at the end.
+# This script never writes to the dongle. It prints the command for that at the end.
 
 # Stop at the first error, also inside functions and pipes, and treat unset
 # variables as errors.
@@ -73,6 +79,10 @@ boot_dir=$work_dir/boot                         # the contents of boot.img
 github_repo=nobara256/msm8916-debian
 board=msm8916-hmuf02-v5
 dongle_user=debian
+
+# The files in the bootloader build. A * stands for the version.
+lk1st_pattern="lk1st-$board-*.mbn"
+qhypstub_name=qhypstub-msm8916.mbn
 
 # The partitions of the HMUF02, in bytes
 boot_partition_bytes=67108864
@@ -170,7 +180,7 @@ setting_names=(
 	WIFI_NAME WIFI_PASSWORD WIFI_COUNTRY
 	STATIC_IP GATEWAY DNS_SERVER
 	DONGLE_HOSTNAME TIMEZONE SSH_HOST_KEY EXTRA_KERNEL_CMDLINE
-	KERNEL_TARBALL ROOTFS_TARBALL
+	KERNEL_TARBALL ROOTFS_TARBALL BOOTLOADER_DIR
 )
 
 read_settings() {
@@ -206,6 +216,7 @@ read_settings() {
 	SSH_HOST_KEY=${SSH_HOST_KEY/#\~/$HOME}
 	KERNEL_TARBALL=${KERNEL_TARBALL/#\~/$HOME}
 	ROOTFS_TARBALL=${ROOTFS_TARBALL/#\~/$HOME}
+	BOOTLOADER_DIR=${BOOTLOADER_DIR/#\~/$HOME}
 }
 
 # Stop if a setting has a value we do not expect. Empty values are fine.
@@ -332,76 +343,153 @@ prepare_host_key() {
 
 
 # ------------------------------------------------------------------------------
-# Find the kernel and the root filesystem
+# Get the kernel, the root filesystem and the bootloader
+#
+# Each one comes from the latest successful build of its workflow on GitHub, unless
+# the config file names a build that is on this computer.
 # ------------------------------------------------------------------------------
 
-# Set KERNEL_TARBALL and ROOTFS_TARBALL, if the config file does not.
-find_tarballs() {
-	headline "Kernel and root filesystem"
+# For each workflow whose build we need: the id of the run, and the directory for it.
+declare -A build_run_id
+declare -A build_dir
+
+# Set KERNEL_TARBALL, ROOTFS_TARBALL and BOOTLOADER_DIR, if the config file does
+# not. Download what is not here yet. Then check the files.
+get_builds() {
+	local workflow
+	local needed_workflows=()
+
+	headline "Kernel, root filesystem and bootloader"
+
+	[ -n "$KERNEL_TARBALL" ] || needed_workflows+=(kernel)
+	[ -n "$ROOTFS_TARBALL" ] || needed_workflows+=(debian-rootfs)
+	[ -n "$BOOTLOADER_DIR" ] || needed_workflows+=(lk1st-bootloader)
+	if [ "${#needed_workflows[@]}" -gt 0 ]; then
+		if ! command -v gh > /dev/null; then
+			die "the GitHub program 'gh' is missing. Install it, or set KERNEL_TARBALL, ROOTFS_TARBALL and BOOTLOADER_DIR"
+		fi
+		for workflow in "${needed_workflows[@]}"; do
+			find_latest_build "$workflow"
+		done
+		download_missing_builds "${needed_workflows[@]}"
+	fi
 
 	if [ -z "$KERNEL_TARBALL" ]; then
-		get_latest_build kernel 'linux-*.tar.gz'
-		KERNEL_TARBALL=$latest_tarball
+		find_in_build kernel 'linux-*.tar.gz'
+		KERNEL_TARBALL=$found_file
 	fi
 	if [ -z "$ROOTFS_TARBALL" ]; then
-		get_latest_build debian-rootfs 'rootfs-*.tar.gz'
-		ROOTFS_TARBALL=$latest_tarball
+		find_in_build debian-rootfs 'rootfs-*.tar.gz'
+		ROOTFS_TARBALL=$found_file
+	fi
+	if [ -z "$BOOTLOADER_DIR" ]; then
+		find_in_build lk1st-bootloader "$lk1st_pattern"
+		BOOTLOADER_DIR=$(dirname "$found_file")
 	fi
 
 	[ -f "$KERNEL_TARBALL" ] || die "KERNEL_TARBALL: $KERNEL_TARBALL does not exist"
 	[ -f "$ROOTFS_TARBALL" ] || die "ROOTFS_TARBALL: $ROOTFS_TARBALL does not exist"
+	check_bootloader
 	echo "Kernel:          $KERNEL_TARBALL"
 	echo "Root filesystem: $ROOTFS_TARBALL"
+	echo "Bootloader:      $BOOTLOADER_DIR"
 }
 
-# Find the latest successful build of a workflow. Download it, if you agree and
-# it is not here yet. The result is in the variable latest_tarball.
-# Usage: get_latest_build WORKFLOW TARBALL_PATTERN
-get_latest_build() {
+# Find the latest successful build of a workflow. The results are in build_run_id and
+# build_dir.
+# Usage: find_latest_build WORKFLOW
+find_latest_build() {
 	local workflow=$1
-	local tarball_pattern=$2
 	local run_id
 	local run_number
-	local download_dir
-	local size_mb
-	local found_tarballs
-
-	if ! command -v gh > /dev/null; then
-		die "the GitHub program 'gh' is missing. Install it, or set KERNEL_TARBALL and ROOTFS_TARBALL"
-	fi
 
 	read -r run_id run_number < <(
 		gh run list --repo "$github_repo" --workflow "$workflow.yml" \
 			--status success --limit 1 \
 			--json databaseId,number --jq '.[] | "\(.databaseId) \(.number)"'
 	) || die "found no successful build of $workflow"
-	download_dir=$downloads_dir/$workflow-$run_number
+	build_run_id[$workflow]=$run_id
+	build_dir[$workflow]=$downloads_dir/$workflow-$run_number
+}
 
-	if [ ! -d "$download_dir" ]; then
-		size_mb=$(
-			gh api "repos/$github_repo/actions/runs/$run_id/artifacts" \
-				--jq '[.artifacts[].size_in_bytes] | add / 1000000 | ceil'
+# Download the builds that are not here yet, after one question for all of them.
+# Usage: download_missing_builds WORKFLOW...
+download_missing_builds() {
+	local workflow
+	local missing_workflows=()
+	local size_kb
+	local total_kb=0
+
+	for workflow in "$@"; do
+		[ ! -d "${build_dir[$workflow]}" ] || continue
+		size_kb=$(
+			gh api "repos/$github_repo/actions/runs/${build_run_id[$workflow]}/artifacts" \
+				--jq '[.artifacts[].size_in_bytes] | add / 1000 | ceil'
 		)
-		if ! ask "Download $workflow build $run_number ($size_mb MB)?"; then
-			die "cannot continue without it. You can also set its path in $config_file"
-		fi
+		echo "Not here yet: $(basename "${build_dir[$workflow]}"), $(in_mb "$size_kb")"
+		missing_workflows+=("$workflow")
+		total_kb=$((total_kb + size_kb))
+	done
+	[ "${#missing_workflows[@]}" -gt 0 ] || return 0
 
-		# The directory gets its final name when the download is complete.
-		mkdir -p "$downloads_dir"
-		rm -rf "$download_dir.partial"
-		gh run download "$run_id" --repo "$github_repo" --dir "$download_dir.partial"
-		mv "$download_dir.partial" "$download_dir"
+	if ! ask "Download from $github_repo, together $(in_mb "$total_kb")?"; then
+		die "cannot continue without it. You can also name builds on this computer in $config_file"
 	fi
 
-	# The build is in a directory of its own in there.
-	found_tarballs=("$download_dir"/*/$tarball_pattern)
-	latest_tarball=${found_tarballs[0]}
-	[ -f "$latest_tarball" ] || die "there is no $tarball_pattern in $download_dir"
+	mkdir -p "$downloads_dir"
+	for workflow in "${missing_workflows[@]}"; do
+		echo "Downloading $(basename "${build_dir[$workflow]}") ..."
+		# The directory gets its final name when the download is complete.
+		rm -rf "${build_dir[$workflow]}.partial"
+		gh run download "${build_run_id[$workflow]}" --repo "$github_repo" \
+			--dir "${build_dir[$workflow]}.partial"
+		mv "${build_dir[$workflow]}.partial" "${build_dir[$workflow]}"
+	done
+}
+
+# Print a size, given in kB, as MB with one decimal.
+in_mb() {
+	echo "$(($1 / 1000)).$(($1 % 1000 / 100)) MB"
+}
+
+# Find a file in a downloaded build, and check the build's checksums. The result is in
+# the variable found_file.
+# Usage: find_in_build WORKFLOW FILE_PATTERN
+find_in_build() {
+	local directory=${build_dir[$1]}
+	local found_files
+
+	# The build is in a directory of its own in there. The pattern is not in quotes, so
+	# that the shell looks for the file.
+	# shellcheck disable=SC2206
+	found_files=("$directory"/*/$2)
+	found_file=${found_files[0]}
+	[ -f "$found_file" ] || die "there is no $2 in $directory"
 
 	(
-		cd "$(dirname "$latest_tarball")"
+		cd "$(dirname "$found_file")"
 		sha256sum --check --quiet SHA256SUMS
-	) || die "the files in $download_dir are damaged. Delete that directory and try again"
+	) || die "the files in $directory are damaged. Delete that directory and try again"
+}
+
+# Find the two files of the bootloader in BOOTLOADER_DIR. The results are in
+# lk1st_file and qhypstub_file.
+check_bootloader() {
+	local found_files
+
+	[ -d "$BOOTLOADER_DIR" ] || die "BOOTLOADER_DIR: $BOOTLOADER_DIR does not exist"
+
+	# shellcheck disable=SC2206
+	found_files=("$BOOTLOADER_DIR"/$lk1st_pattern)
+	if [ "${#found_files[@]}" != 1 ] || [ ! -f "${found_files[0]}" ]; then
+		die "$BOOTLOADER_DIR must have exactly one file $lk1st_pattern"
+	fi
+	lk1st_file=${found_files[0]}
+	qhypstub_file=$BOOTLOADER_DIR/$qhypstub_name
+	[ -f "$qhypstub_file" ] || die "there is no $qhypstub_name in $BOOTLOADER_DIR"
+
+	grep --quiet --text --fixed-strings lk1st-msm8916 "$lk1st_file" || die "$lk1st_file is not lk1st"
+	grep --quiet --text --fixed-strings qhypstub "$qhypstub_file" || die "$qhypstub_file is not qhypstub"
 }
 
 
@@ -725,12 +813,14 @@ finish() {
 	local saved_host_key=$images_dir/ssh_host_ed25519_key
 
 	mv "$work_dir/boot.img" "$work_dir/debian-rootfs.img" "$images_dir/"
+	install -m 600 "$lk1st_file" "$qhypstub_file" "$images_dir/"
 	if [ -z "$SSH_HOST_KEY" ]; then
 		cp "$work_dir/ssh_host_ed25519_key" "$saved_host_key"
 	fi
 	(
 		cd "$images_dir"
-		sha256sum boot.img debian-rootfs.img > SHA256SUMS
+		sha256sum boot.img debian-rootfs.img \
+			"$(basename "$lk1st_file")" "$qhypstub_name" > SHA256SUMS
 	)
 
 	headline "Done: $images_dir"
@@ -752,7 +842,7 @@ finish() {
 		echo "  SSH_HOST_KEY='~/.ssh/dongle_host_key'"
 	fi
 
-	headline "To flash, with the dongle in EDL mode"
+	headline "To write it, with the dongle in EDL mode"
 	echo "This replaces the system on the dongle, and everything that is stored on it."
 	echo
 	echo "  scripts/write-edl-images.sh write-images --img-dir $images_dir"
@@ -772,7 +862,7 @@ mkdir -p "$work_dir"
 
 choose_login_keys
 prepare_host_key
-find_tarballs
+get_builds
 
 unpack_tarballs
 write_boot_config

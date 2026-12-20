@@ -1,8 +1,8 @@
 #!/bin/sh
-# Make the stick show up on a computer's USB port as two devices:
+# Make the dongle show up on a computer's USB port as two devices:
 #
-#   - a network card     usb0 on the stick     (type "CDC NCM")
-#   - a serial port      ttyGS0 on the stick, /dev/ttyACM0 on the computer     (type "CDC ACM")
+#   - a network card     usb0 on the dongle     (type "CDC NCM")
+#   - a serial port      ttyGS0 on the dongle, /dev/ttyACM0 on the computer     (type "CDC ACM")
 #
 # Usage: usb-gadget start | stop       (usb-gadget.service runs it at boot)
 #
@@ -33,7 +33,7 @@ start() {
 	mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
 	[ ! -e "$GADGET" ] || fail "$GADGET already exists"
 
-	# The USB controller. The stick has exactly one.
+	# The USB controller. The dongle has exactly one.
 	controller=$(ls /sys/class/udc | head -n1)
 	[ -n "$controller" ] || fail "no USB device controller"
 
@@ -60,7 +60,7 @@ start() {
 
 	# The two functions. Fixed MAC addresses, so the computer sees the same network card every time.
 	mkdir functions/ncm.usb0
-	echo 02:00:00:00:00:01 > functions/ncm.usb0/dev_addr	# the stick's side
+	echo 02:00:00:00:00:01 > functions/ncm.usb0/dev_addr	# the dongle's side
 	echo 02:00:00:00:00:02 > functions/ncm.usb0/host_addr	# the computer's side
 	mkdir functions/acm.usb0
 

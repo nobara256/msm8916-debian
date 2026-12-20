@@ -3,7 +3,7 @@
 #
 # Download "kernel-<version>" has one tarball to unpack on the dongle's root
 # filesystem, the final kernel configuration and checksums.
-# scripts/make-edl-images.sh downloads it for you.
+# scripts/prepare-edl-images.sh downloads it for you.
 #
 # All the work is done by scripts/build-kernel.sh.
 

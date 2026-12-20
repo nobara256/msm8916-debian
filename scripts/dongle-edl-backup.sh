@@ -6,7 +6,7 @@
 #
 # With -y, it asks nothing and backs up every partition.
 #
-# NAME is for you, to tell your dongles apart: stick-2, for example.
+# NAME is for you, to tell your dongles apart: dongle-2, for example.
 #
 # What it does, in this order:
 #

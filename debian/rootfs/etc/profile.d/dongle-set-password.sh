@@ -3,7 +3,7 @@
 #
 # Login shells read this file through /etc/profile, so it must be shell, and it must not call "exit"
 # where that would end the login. It asks only if all of these are true:
-#   - a person is at the keyboard. Commands such as "ssh stick uptime", scp and rsync never get here
+#   - a person is at the keyboard. Commands such as "ssh dongle uptime", scp and rsync never get here
 #   - the user is not root
 #   - the user has no password yet, and may use sudo without one
 #
