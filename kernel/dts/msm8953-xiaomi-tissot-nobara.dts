@@ -59,9 +59,24 @@
 
 /*
  * No battery: reading the fuel gauge can hang forever (msm8953-mainline/linux#271).
- * The charger stays on: the USB controller learns from it whether a cable is
- * plugged in (usb-psy-name in the "usb3" node).
+ * The charger stays on: it powers the board from USB, and the USB controller
+ * learns from it whether a cable is plugged in (the "ports" link of "usb3").
  */
 &pmi8950_fg {
 	status = "disabled";
+};
+
+/*
+ * The board runs on USB power alone. When a computer resets the USB device to
+ * enumerate it, the gadget core asks for at most 100 mA (composite_reset, as the
+ * USB battery charging spec wants). With usb-psy-name, the USB controller passes
+ * that limit on to the charger, and the board loses power and restarts. Seen on
+ * 2026-12-25: with it, the board restarted right after the gadget switched on;
+ * without it (same kernel, only this property removed from the DTB), it stays
+ * up, and the charger keeps its 1.5 A input limit. postmarketOS issue 4139 is
+ * the same: a Mi A1 without battery restarts when a computer is connected.
+ * Without the property, the controller leaves the charger's input current alone.
+ */
+&usb3 {
+	/delete-property/ usb-psy-name;
 };
