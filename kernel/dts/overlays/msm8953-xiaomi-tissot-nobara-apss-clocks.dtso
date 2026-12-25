@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Overlay for msm8953-xiaomi-tissot-nobara.dts: Linux leaves the CPU cluster's
+ * bus clocks alone.
+ *
+ * No driver holds GCC_APSS_AHB_CLK or GCC_APSS_AXI_CLK, so at the end of the
+ * boot the kernel switches them off as unused ("clk: Disabling unused
+ * clocks"). From then on, DDR copies ran at 24-120 MB/s instead of 3-4 GB/s,
+ * and the system started in up to 1 min 44 s instead of 11 s. On phones the
+ * display and GPU may hide this; this board has neither.
+ *
+ * Clocks listed in protected-clocks are not registered at all, so they stay
+ * as the bootloader left them: on. Tested on tissot on 2026-12-25: with this
+ * property and no clk_ignore_unused, DDR stayed at 2.6-4.4 GB/s. Whether one
+ * of the two would be enough is not tested.
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/qcom,gcc-msm8953.h>
+
+&gcc {
+	protected-clocks = <GCC_APSS_AHB_CLK>, <GCC_APSS_AXI_CLK>;
+};
