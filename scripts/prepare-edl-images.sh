@@ -1040,15 +1040,14 @@ finish() {
 			echo "  scripts/write-edl-images.sh write-images --img-dir $images_dir"
 			;;
 		tissot)
-			headline "Where it goes on the Mi A1"
-			echo "write-edl-images.sh cannot write to the Mi A1 yet. X is the active slot:"
+			headline "To write it, with the Mi A1 in EDL mode"
+			echo "This replaces userdata, and boot and system of the active slot X:"
 			echo
 			echo "  boot_X    ${bootloader_names[0]}"
 			echo "  system_X  boot.img"
 			echo "  userdata  debian-rootfs.img"
 			echo
-			echo "Only one filesystem may hold an extlinux.conf, or lk2nd may start the wrong one."
-			echo "Never write to persist, modemst1, modemst2, fsg, fsc, sec or modem_X."
+			echo "  scripts/write-edl-images.sh write-images --device tissot --img-dir $images_dir"
 			;;
 	esac
 }

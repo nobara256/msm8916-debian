@@ -1,12 +1,13 @@
 #!/bin/bash
 #
-# Write Debian, or a backup, to a dongle over EDL, Qualcomm's emergency download
-# mode.
+# Write Debian, or a backup, to a dongle or the Mi A1 over EDL, Qualcomm's emergency
+# download mode.
 #
 # Usage:
 #
 #   scripts/write-edl-images.sh write-images --img-dir DIR
 #       [--reference-dir DIR] [--backup-dir DIR]
+#   scripts/write-edl-images.sh write-images --device tissot --img-dir DIR
 #
 #       Install the images that prepare-edl-images.sh made. What happens depends
 #       on what is on the dongle now:
@@ -27,6 +28,12 @@
 #
 #       The new partition table is made from the layout file in dongle/.
 #
+#       With --device tissot, for the Xiaomi Mi A1: the images from
+#       "prepare-edl-images.sh --device tissot". Its partition table, firmware,
+#       stock bootloader and calibration data stay. Only three partitions of the
+#       active slot X are written: userdata (Debian), system_X (/boot) and boot_X
+#       (lk2nd, last). The board must already be unlocked.
+#
 #   scripts/write-edl-images.sh restore-backup --backup-dir DIR
 #
 #       Write a backup from dongle-edl-backup.sh back. What happens depends on the
@@ -36,6 +43,14 @@
 #         different               The partition table is restored too. This is how a
 #                                 dongle goes back from Debian to Android. It needs
 #                                 a complete backup.
+#
+# restore-backup is only for the dongles: the Mi A1's backups are made another way.
+#
+# For the Mi A1, the edl program must send the Xiaomi loader that fits the board.
+# Set EDL_LOADER to it. If it is not set, the loader is looked for in
+# ~/msm8953-debian-tissot/tools/edl/Loaders/xiaomi/ (TISSOT_DIR sets another
+# folder than ~/msm8953-debian-tissot), and so is the edl program, when
+# EDL_COMMAND is not set.
 #
 # With -y, after either command, it asks nothing: it starts without the word to
 # confirm, and you vouch that the board and the button are right. It still stops when
@@ -52,8 +67,12 @@ set -Eeuo pipefail
 # When a command fails, say which one and where.
 trap 'echo "ERROR: line $LINENO failed: $BASH_COMMAND" >&2' ERR
 
+# Which settings were given, before edl-utils.sh fills in those of the dongle.
+edl_command_given=${EDL_COMMAND:+yes}
+backup_dir_given=${BACKUP_DIR:+yes}
+
 # Detecting the system and reading from the dongle. Also the settings EDL_COMMAND,
-# how to run the edl program, and BACKUP_DIR, where the backups are.
+# how to run the edl program, EDL_LOADER, and BACKUP_DIR, where the backups are.
 source "$(dirname "$0")/edl-utils.sh"
 
 
@@ -85,6 +104,35 @@ declare -A image_files=(
 	[boot]=boot.img
 	[rootfs]=debian-rootfs.img
 )
+
+
+# ------------------------------------------------------------------------------
+# The Mi A1 (tissot): what is written there
+# ------------------------------------------------------------------------------
+
+# The folder of the downloads, images, tools and backups.
+tissot_dir=${TISSOT_DIR:-$HOME/msm8953-debian-tissot}
+
+# The chip, as edl reports it: MSM8953.
+tissot_chip_id=0x000460e1
+
+# The Xiaomi loader for this board (its signature fits the board's key), and the
+# edl program, if they are not named.
+tissot_loader=$tissot_dir/tools/edl/Loaders/xiaomi/000460e100000000_57158eaf1814d78f.bin
+tissot_edl=$tissot_dir/tools/venv-edl/bin/edl
+
+# lk2nd, in the image folder. Not the "-fastboot" build: it never starts a kernel.
+tissot_lk2nd_pattern='lk2nd-msm8953-*-nobara.img'
+
+# Partitions that only this board has, so that the table is recognised as the Mi A1's.
+tissot_partitions=(persist modemst1 modemst2 fsg devinfo modem_a modem_b dsp)
+
+# The only partitions that are written, with X the active slot. Set by plan_tissot.
+tissot_writable=()
+
+# The device: dongle or tissot. Set by --device.
+device=dongle
+device_name="the dongle"
 
 
 # ------------------------------------------------------------------------------
@@ -309,6 +357,9 @@ plan_restore() {
 	local name
 
 	[ -n "$backup_dir" ] || usage
+	[ "$device" = dongle ] || die "restore-backup is only for the dongles"
+	[ "${dongle_info[layout]}" != ab ] ||
+		die "this board has A/B slots, so it is not a dongle. restore-backup is only for the dongles"
 	[ -f "$backup_dir/partition-table.bin" ] || die "$backup_dir is not a backup from dongle-edl-backup.sh"
 
 	headline "The backup"
@@ -364,11 +415,18 @@ plan_images() {
 	check_images
 	echo "Debian images for the host name $new_host_name, kernel $new_kernel"
 
+	if [ "$device" = tissot ]; then
+		plan_tissot
+		return
+	fi
 	case ${dongle_info[layout]}-${dongle_info[bootloader]} in
 		debian-lk1st) plan_update ;;
 		android-*)    plan_conversion ;;
 		debian-*)
 			die "the dongle has partitions for Debian, but not the bootloader lk1st. It would not start our images"
+			;;
+		ab-*)
+			die "this board has A/B slots, so it is not a dongle. For the Mi A1, add --device tissot"
 			;;
 		*)
 			die "this script does not know the partitions on this dongle, so it cannot tell what to keep"
@@ -385,8 +443,13 @@ check_images() {
 
 	boot_config=$(debugfs -R 'cat /extlinux/extlinux.conf' "$img_dir/boot.img" 2> /dev/null)
 	grep --quiet '^label ' <<< "$boot_config" ||
-		die "boot.img has no label in extlinux.conf, so lk1st would not start it. Make new images with prepare-edl-images.sh"
+		die "boot.img has no label in extlinux.conf, so the bootloader would not start it. Make new images with prepare-edl-images.sh"
 	new_kernel=$(awk '$1 == "linux" { print $2; exit }' <<< "$boot_config" | clean_text)
+
+	# The device tree's name starts with the chip's: msm8916-... or msm8953-...
+	if ! awk '$1 == "fdt" { print $2 }' <<< "$boot_config" | grep --quiet "/$images_soc-"; then
+		die "boot.img is not for $device_name: its device tree is not for $images_soc. Make new images with prepare-edl-images.sh --device $device"
+	fi
 	new_host_name=$(debugfs -R 'cat /etc/hostname' "$img_dir/debian-rootfs.img" 2> /dev/null | clean_text)
 }
 
@@ -401,6 +464,78 @@ plan_update() {
 	loss_text="The system that is on the dongle now, with all its files, will be replaced."
 	result_text="The new Debian is installed."
 	confirm_word=write
+}
+
+# The Mi A1: write Debian into the active slot, and keep everything else.
+plan_tissot() {
+	local slot=${dongle_info[slot]:-}
+	local other
+	local name
+	local found
+	local lk2nd
+
+	[ "${dongle_info[layout]}" = ab ] || die "this board has no A/B slots, so it is not the Mi A1"
+	for name in "${tissot_partitions[@]}"; do
+		has_partition "$name" || die "this board has no partition $name, so it is not the Mi A1"
+	done
+	if [ -n "${dongle_info[chip_id]:-}" ] && [ "${dongle_info[chip_id]}" != "$tissot_chip_id" ]; then
+		die "the chip is ${dongle_info[chip_id]}, not MSM8953 ($tissot_chip_id). This is not the Mi A1"
+	fi
+	case $slot in
+		a) other=b ;;
+		b) other=a ;;
+		*)
+			die "it is not clear which slot starts: the flags and type ids of boot_a and boot_b do not agree. Nothing was written"
+			;;
+	esac
+
+	headline "Slot $slot"
+	tissot_writable=("boot_$slot" "system_$slot" userdata)
+	echo "The stock bootloader starts slot $slot. Written: ${tissot_writable[*]}"
+
+	# lk2nd looks for extlinux.conf on all ext2 filesystems, and may start the first
+	# one it finds. So the other slot and the root filesystem must have none.
+	if print_file "system_$other" /extlinux/extlinux.conf > /dev/null 2>&1; then
+		die "system_$other has an extlinux.conf too, so lk2nd might start that one. Erase it first (it is not the active slot)"
+	fi
+	if [ -n "$(debugfs -R 'cat /extlinux/extlinux.conf' "$img_dir/debian-rootfs.img" 2> /dev/null)" ]; then
+		die "debian-rootfs.img has an /extlinux/extlinux.conf, so lk2nd might start that one"
+	fi
+
+	# lk2nd: the normal build, which starts the kernel. It needs whole sectors.
+	# shellcheck disable=SC2206              # the shell looks for the file
+	found=("$img_dir"/$tissot_lk2nd_pattern)
+	if [ "${#found[@]}" != 1 ] || [ ! -f "${found[0]}" ]; then
+		die "$img_dir must have exactly one file $tissot_lk2nd_pattern. Make new images with prepare-edl-images.sh --device tissot"
+	fi
+	check_directory "$img_dir" "$(basename "${found[0]}")"
+	lk2nd=$work_dir/new-boot
+	cp "${found[0]}" "$lk2nd"
+	truncate --size=%$sector_bytes "$lk2nd"
+	grep --quiet --text --fixed-strings lk2nd-msm8953 "$lk2nd" || die "$(basename "${found[0]}") is not lk2nd for MSM8953"
+	if grep --quiet --text --fixed-strings 'Fastboot mode was forced' "$lk2nd"; then
+		die "$(basename "${found[0]}") is the lk2nd build that only enters fastboot. It would not start Debian"
+	fi
+	echo "Bootloader:  $(basename "${found[0]}")"
+
+	# The bootloader comes last: if the writing stops before it, the lk2nd that is
+	# there now still starts.
+	add_slot_file userdata "$img_dir/debian-rootfs.img" 'new image'
+	add_slot_file "system_$slot" "$img_dir/boot.img" 'new image (/boot)'
+	add_slot_file "boot_$slot" "$lk2nd" 'lk2nd'
+
+	plan_text="The Mi A1 keeps its partitions, its firmware, its stock bootloader and its calibration data. Only slot $slot and userdata are written."
+	loss_text="What is in userdata now (${dongle_info[version]:-${dongle_info[system]}}), system_$slot and boot_$slot will be replaced."
+	result_text="Debian is installed in slot $slot."
+	confirm_word=write
+}
+
+# Usage: add_slot_file PARTITION FILE TEXT
+add_slot_file() {
+	if [ "$(stat --format=%s "$2")" -gt $((sector_count[$1] * sector_bytes)) ]; then
+		die "$(basename "$2") is too big for the partition $1"
+	fi
+	add_write "${first_sector[$1]}" "$2" "$1" "$3"
 }
 
 # Usage: add_image PARTITION FIRST_SECTOR SECTOR_COUNT
@@ -631,6 +766,13 @@ check_reference() {
 add_write() {
 	local file_bytes
 
+	# On the Mi A1 only a few partitions may be written, and only at their start:
+	# never persist, the modem's data or the firmware.
+	if [ "$device" = tissot ]; then
+		if [[ " ${tissot_writable[*]} " != *" $3 "* ]] || [ "$1" != "${first_sector[$3]:-}" ]; then
+			die "refusing to write $3 at sector $1 of the Mi A1: not one of ${tissot_writable[*]}"
+		fi
+	fi
 	file_bytes=$(stat --format=%s "$2")
 	if [ $((file_bytes % sector_bytes)) != 0 ]; then
 		die "the size of $2 is not a multiple of $sector_bytes bytes"
@@ -669,7 +811,10 @@ show_plan_and_confirm() {
 
 	echo
 	echo "$loss_text"
-	if [ -n "$new_table" ]; then
+	if [ "$device" = tissot ]; then
+		ask "Can you enter EDL mode by the test points? It is the way back if Debian does not start" ||
+			die "without it, a board that does not start could not be repaired. Nothing was written"
+	elif [ -n "$new_table" ]; then
 		ask "Can you enter EDL mode with the button on the dongle? It is the way back if this fails" ||
 			die "without it, you could not repair the dongle. Nothing was written"
 	fi
@@ -687,7 +832,7 @@ show_plan_and_confirm() {
 write_everything() {
 	local i
 
-	headline "Writing. Do not unplug the dongle"
+	headline "Writing. Do not unplug $device_name"
 	dongle_is_changing=yes
 	for i in "${!write_files[@]}"; do
 		write_and_check "${write_sectors[$i]}" "${write_files[$i]}" "${write_names[$i]}"
@@ -722,7 +867,7 @@ write_and_check() {
 	read_sectors "$first" $((file_bytes / sector_bytes)) "$work_dir/read-back"
 	if ! cmp --quiet "$work_dir/read-back" "$file"; then
 		echo
-		die "$3 on the dongle is not what was written. Try another USB port or cable"
+		die "$3 on $device_name is not what was written. Try another USB port or cable"
 	fi
 	rm -f "$work_dir/read-back"
 	echo "checked"
@@ -732,11 +877,15 @@ finish() {
 	headline "Done"
 	echo "$result_text"
 	if run_edl 60 reset; then
-		echo "The dongle restarts now. The first start can take some minutes."
+		echo "${device_name^} restarts now. The first start can take some minutes."
 	else
-		echo "The dongle did not restart by itself. Unplug it and plug it in again."
+		echo "${device_name^} did not restart by itself. Unplug it and plug it in again."
 	fi
-	if [ "$command" = write-images ]; then
+	if [ "$command" = write-images ] && [ "$device" = tissot ]; then
+		echo "Log in over USB: scripts/usb-console.py --board tissot shell, or ssh to its"
+		echo "link-local address. If it stays in lk2nd's fastboot, lk2nd's log tells why:"
+		echo "fastboot oem log && fastboot get_staged log.txt"
+	elif [ "$command" = write-images ]; then
 		echo "Find $new_host_name on your router's page, and log in: ssh debian@<address>"
 	fi
 }
@@ -744,7 +893,12 @@ finish() {
 # Delete our temporary files. If the dongle is half written, say what to do.
 clean_up() {
 	rm -rf "$work_dir"
-	if [ -n "$dongle_is_changing" ]; then
+	if [ -n "$dongle_is_changing" ] && [ "$device" = tissot ]; then
+		echo >&2
+		echo "IMPORTANT: the Mi A1 is only partly written. lk2nd is written last, so the one that" >&2
+		echo "was there still starts: enter EDL with 'fastboot oem reboot-edl' or by the test" >&2
+		echo "points, and run the same command again." >&2
+	elif [ -n "$dongle_is_changing" ]; then
 		echo >&2
 		echo "IMPORTANT: the dongle is only partly written, and may not start like this. It is not" >&2
 		echo "lost: unplug it, enter EDL mode with the button, and run the same command again." >&2
@@ -759,6 +913,7 @@ clean_up() {
 usage() {
 	echo "Usage:" >&2
 	echo "  $0 write-images --img-dir DIR [--reference-dir DIR] [--backup-dir DIR] [-y]" >&2
+	echo "  $0 write-images --device tissot --img-dir DIR [-y]" >&2
 	echo "  $0 restore-backup --backup-dir DIR [-y]" >&2
 	exit 1
 }
@@ -799,6 +954,7 @@ while [ $# -gt 0 ]; do
 	esac
 
 	case $command$option in
+		write-images--device) device=$value ;;
 		write-images--img-dir) img_dir=$(existing_directory "$value") || exit 1 ;;
 		write-images--reference-dir) reference_dir=$(existing_directory "$value") || exit 1 ;;
 		write-images--backup-dir | restore-backup--backup-dir) backup_dir=$(existing_directory "$value") || exit 1 ;;
@@ -811,6 +967,24 @@ else
 	[ -n "$backup_dir" ] || usage
 fi
 
+case $device in
+	dongle)
+		images_soc=msm8916
+		;;
+	tissot)
+		images_soc=msm8953
+		device_name="the Mi A1"
+		[ -z "$reference_dir$backup_dir" ] || die "the Mi A1 needs no --reference-dir or --backup-dir: its own partitions stay"
+		[ -n "$edl_command_given" ] || [ ! -x "$tissot_edl" ] || EDL_COMMAND=$tissot_edl
+		[ -n "$backup_dir_given" ] || BACKUP_DIR=$tissot_dir/backups
+		EDL_LOADER=${EDL_LOADER:-$tissot_loader}
+		[ -f "$EDL_LOADER" ] || die "the loader for the Mi A1 is missing: $EDL_LOADER. Set EDL_LOADER"
+		;;
+	*)
+		die "unknown --device: '$device', must be dongle or tissot"
+		;;
+esac
+
 read -r -a edl <<< "$EDL_COMMAND"
 check_programs e2fsck sfdisk
 check_dongle_in_edl_mode
@@ -820,10 +994,10 @@ prepare_edl "$(mktemp --directory "$BACKUP_DIR/.work-XXXXXX")"
 trap clean_up EXIT
 trap 'echo; echo "Stopped." >&2; exit 130' INT TERM
 
-echo "Looking at the dongle. This only reads, and takes up to a minute ..."
+echo "Looking at $device_name. This only reads, and takes up to a minute ..."
 read_partition_table "$work_dir/partition-table.bin" "$work_dir/partition-table-copy.bin"
 detect_system
-headline "On this dongle now"
+headline "On $device_name now"
 describe_system dongle_info
 
 case $command in

@@ -36,6 +36,11 @@ umask 077
 # several words: EDL_COMMAND='python3 /path/to/edl.py'
 EDL_COMMAND=${EDL_COMMAND:-edl}
 
+# The loader that edl sends to the chip first, for a board that only accepts its
+# maker's signed loader, such as the Mi A1. Empty: edl chooses one itself, which
+# works for the dongles. With a loader, edl is also told that the storage is eMMC.
+EDL_LOADER=${EDL_LOADER:-}
+
 # Where the backups are.
 BACKUP_DIR=${BACKUP_DIR:-$HOME/dongle-backups}
 
@@ -59,6 +64,10 @@ table_copy_sectors=33
 # Roughly how fast EDL is. Only used to estimate the time.
 megabytes_per_second=10
 
+# The type id of the boot partition of the slot that starts, on a board with A/B
+# slots. The other one has a different type id.
+active_boot_type=20117f86-e985-4357-b9ee-374bc1d8487d
+
 # A dongle in EDL mode has these USB numbers.
 edl_usb_vendor=05c6
 edl_usb_product=9008
@@ -76,11 +85,14 @@ backup_info_name=backup-info.txt
 partition_names=()
 declare -A first_sector
 declare -A sector_count
+declare -A partition_flags          # the attribute bits, such as 0x107f000000000000
+declare -A partition_types          # the type id, such as 20117f86-...
 storage_sectors=0
 
 # What is installed. The names are those in backup-info.txt: system, version,
 # build, built_on, model, board, host_name, kernel, bootloader, signatures,
-# chip_serial and layout.
+# chip_serial and layout. On a board with A/B slots also slot, and for all chip_id
+# when edl tells it.
 declare -A dongle_info
 
 
@@ -215,9 +227,16 @@ check_dongle_in_edl_mode() {
 # Usage: run_edl SECONDS ARGUMENT...
 run_edl() {
 	local seconds=$1
+	local options=()
 	shift
 
-	timeout --foreground "$seconds" "${edl[@]}" "$@" >> "$edl_log" 2>&1 < /dev/null
+	if [ -n "$EDL_LOADER" ]; then
+		options+=("--loader=$EDL_LOADER")
+		case $1 in
+			rs | ws) options+=(--memory=emmc) ;;
+		esac
+	fi
+	timeout --foreground "$seconds" "${edl[@]}" "$@" "${options[@]}" >> "$edl_log" 2>&1 < /dev/null
 }
 
 # Read sectors into a file.
@@ -276,17 +295,24 @@ storage_sectors_of() {
 }
 
 # Read the partitions from a table file into three variables of the caller: a list
-# of the names, and two maps from a name to its first sector and sector count.
-# Usage: parse_partition_table TABLE_FILE COPY_FILE NAMES FIRST COUNT
+# of the names, and two maps from a name to its first sector and sector count. Two
+# more maps are filled if they are named: the attribute bits and the type id.
+# Usage: parse_partition_table TABLE_FILE COPY_FILE NAMES FIRST COUNT [FLAGS TYPES]
 # The variables of the caller must not be called like one of the local ones here.
 parse_partition_table() {
 	local -n names_result=$3
 	local -n first_result=$4
 	local -n count_result=$5
+	local -A no_flags=()
+	local -A no_types=()
+	local -n flags_result=${6:-no_flags}
+	local -n types_result=${7:-no_types}
 	local sectors
 	local whole_disk=$work_dir/table-only
 	local start
 	local count
+	local flags
+	local type
 	local name
 
 	# The program partx wants to see a whole disk.
@@ -296,15 +322,19 @@ parse_partition_table() {
 	dd if="$2" of="$whole_disk" bs="$sector_bytes" \
 		seek=$((sectors - table_copy_sectors)) conv=notrunc status=none
 
-	while read -r start count name; do
+	while read -r start count flags type name; do
 		# The names become file names, so they must be harmless.
 		if [[ ! $name =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || [ -n "${first_result[$name]:-}" ]; then
 			name=unnamed-at-sector-$start
 		fi
+		# The flags are used in calculations, so they must be a number.
+		[[ $flags =~ ^0x[0-9a-f]{1,16}$ ]] || flags=0x0
 		names_result+=("$name")
 		first_result[$name]=$start
 		count_result[$name]=$count
-	done < <(partx --raw --noheadings --output START,SECTORS,NAME "$whole_disk")
+		flags_result[$name]=$flags
+		types_result[$name]=$type
+	done < <(partx --raw --noheadings --output START,SECTORS,FLAGS,TYPE,NAME "$whole_disk")
 	rm -f "$whole_disk"
 
 	[ "${#names_result[@]}" -gt 0 ] || die "the partition table is empty"
@@ -319,6 +349,10 @@ layout_of() {
 		echo android
 	elif [[ $names == *' boot '* && $names == *' rootfs '* ]]; then
 		echo debian
+	elif [[ $names == *' boot_a '* && $names == *' boot_b '* && $names == *' system_a '* &&
+		$names == *' system_b '* && $names == *' userdata '* ]]; then
+		# A/B slots, as on the Mi A1. Its table is the same with Android and Debian.
+		echo ab
 	else
 		echo other
 	fi
@@ -330,7 +364,8 @@ read_partition_table() {
 	read_sectors 0 "$table_sectors" "$1"
 	storage_sectors=$(storage_sectors_of "$1")
 	read_sectors $((storage_sectors - table_copy_sectors)) "$table_copy_sectors" "$2"
-	parse_partition_table "$1" "$2" partition_names first_sector sector_count
+	parse_partition_table "$1" "$2" partition_names first_sector sector_count \
+		partition_flags partition_types
 
 	truncate --size=$((storage_sectors * sector_bytes)) "$disk_image"
 	dongle_info[layout]=$(layout_of "${partition_names[@]}")
@@ -346,11 +381,11 @@ has_partition() {
 purpose_of() {
 	case $1 in
 		sbl1* | rpm* | tz* | hyp* | sdi* | DDR | ddr)  echo firmware ;;
-		modem | wcnss)                                 echo wireless ;;
+		modem | modem_a | modem_b | wcnss | dsp)       echo wireless ;;
 		modemst1 | modemst2 | fsg | fsc | persist)     echo calibration ;;
 		aboot*)                                        echo bootloader ;;
-		boot | recovery)                               echo boot ;;
-		rootfs | system | vendor | userdata | cache)   echo system ;;
+		boot | boot_a | boot_b | recovery)             echo boot ;;
+		rootfs | system | system_a | system_b | vendor | userdata | cache) echo system ;;
 		*)
 			# A big partition that we do not know probably belongs to the system.
 			if [ "$(sectors_to_mb "$2")" -le 100 ]; then
@@ -460,10 +495,47 @@ detect_system() {
 	dongle_info[system]=unknown
 	case ${dongle_info[layout]} in
 		android) detect_android ;;
-		debian)  detect_linux ;;
+		debian)  detect_linux rootfs boot ;;
+		ab)      detect_slot ;;
 	esac
 	detect_bootloader
 	detect_chip
+}
+
+# On a board with A/B slots, the stock bootloader starts the slot whose boot
+# partition is marked active. Qualcomm's bits in the flags: 50 active, 54 started
+# successfully, 55 unbootable. The active one also has its own type id. If these do
+# not agree, slot is "unclear". Our Debian has its /boot in system_X, and / in
+# userdata.
+detect_slot() {
+	local slot
+	local flags
+	local active=()
+
+	for slot in a b; do
+		flags=${partition_flags[boot_$slot]}
+		if (((flags >> 50) & 1)); then
+			active+=("$slot")
+		fi
+	done
+	dongle_info[slot]=unclear
+	if [ "${#active[@]}" = 1 ]; then
+		slot=${active[0]}
+		flags=${partition_flags[boot_$slot]}
+		if ((!((flags >> 55) & 1))) && [ "${partition_types[boot_$slot]}" = "$active_boot_type" ]; then
+			dongle_info[slot]=$slot
+		fi
+	fi
+
+	if [ "${dongle_info[slot]}" = unclear ]; then
+		return 0
+	fi
+	detect_linux userdata "system_${dongle_info[slot]}"
+	if [ "${dongle_info[version]:-}" = 'could not be read' ]; then
+		# No Linux in userdata: Android's own filesystem, or nothing.
+		dongle_info[system]=unknown
+		unset 'dongle_info[version]'
+	fi
 }
 
 # Print a value from text with lines like name=value or name="value".
@@ -488,28 +560,35 @@ detect_android() {
 	dongle_info[board]=$(value_of ro.product.board "$properties")
 }
 
+# Usage: detect_linux ROOT_PARTITION BOOT_PARTITION
 detect_linux() {
+	local root=$1
+	local boot=$2
 	local os_release
 	local boot_config
 
 	dongle_info[system]=Linux
-	if os_release=$(print_file rootfs /usr/lib/os-release); then
+	if os_release=$(print_file "$root" /usr/lib/os-release); then
 		if [ "$(value_of ID "$os_release")" = debian ]; then
 			dongle_info[system]=Debian
 		fi
 		dongle_info[version]=$(value_of PRETTY_NAME "$os_release")
-		dongle_info[host_name]=$(print_file rootfs /etc/hostname | clean_text) || true
+		dongle_info[host_name]=$(print_file "$root" /etc/hostname | clean_text) || true
 	else
 		dongle_info[version]='could not be read'
 	fi
 
-	if boot_config=$(print_file boot /extlinux/extlinux.conf); then
+	if boot_config=$(print_file "$boot" /extlinux/extlinux.conf); then
 		dongle_info[kernel]=$(awk '$1 == "linux" || $1 == "kernel" { print $2; exit }' <<< "$boot_config" | clean_text)
 	fi
 }
 
 detect_bootloader() {
 	dongle_info[bootloader]=unknown
+	if [ "${dongle_info[layout]}" = ab ]; then
+		detect_slot_bootloader
+		return 0
+	fi
 	has_partition aboot || return 0
 
 	read_sectors "${first_sector[aboot]}" "${sector_count[aboot]}" "$work_dir/bootloader"
@@ -517,6 +596,24 @@ detect_bootloader() {
 		dongle_info[bootloader]=lk1st
 	else
 		dongle_info[bootloader]=factory
+	fi
+}
+
+# On the Mi A1 the stock bootloader stays, and starts lk2nd from boot_X. Only the
+# start of boot_X is read: lk2nd is much smaller than 1 MB.
+detect_slot_bootloader() {
+	local slot=${dongle_info[slot]}
+
+	[[ $slot =~ ^[ab]$ ]] || return 0
+	read_sectors "${first_sector[boot_$slot]}" 2048 "$work_dir/bootloader"
+	if grep --quiet --text --fixed-strings lk2nd-msm8953 "$work_dir/bootloader"; then
+		if grep --quiet --text --fixed-strings 'Fastboot mode was forced' "$work_dir/bootloader"; then
+			dongle_info[bootloader]=lk2nd-fastboot
+		else
+			dongle_info[bootloader]=lk2nd
+		fi
+	elif [ "$(head --bytes=8 "$work_dir/bootloader")" = 'ANDROID!' ]; then
+		dongle_info[bootloader]=android-boot-image
 	fi
 }
 
@@ -528,8 +625,14 @@ detect_chip() {
 	local saved_connection=
 	local saved_serial=
 	local saved_signatures=
+	local saved_chip_id=
 
 	dongle_info[signatures]=unknown
+	# The chip's model, such as 0x000460e1 for MSM8953: the first half of the HWID.
+	dongle_info[chip_id]=$(
+		sed 's/\x1b\[[0-9;]*m//g' "$edl_log" |
+			awk '$1 == "HWID:" && $2 ~ /^0x[0-9a-f]+$/ { print substr($2, 1, 10); exit }'
+	)
 	dongle_info[chip_serial]=$(
 		sed 's/\x1b\[[0-9;]*m//g' "$edl_log" |
 			awk '$1 == "Serial:" && $2 ~ /^0x[0-9a-f]+$/ { print $2; exit }'
@@ -541,12 +644,13 @@ detect_chip() {
 			dongle_info[signatures]=may-be-checked
 		fi
 		mkdir -p "$BACKUP_DIR"
-		echo "$edl_connection ${dongle_info[chip_serial]} ${dongle_info[signatures]}" > "$notes"
+		echo "$edl_connection ${dongle_info[chip_serial]} ${dongle_info[signatures]} ${dongle_info[chip_id]}" > "$notes"
 	elif [ -f "$notes" ]; then
-		read -r saved_connection saved_serial saved_signatures < "$notes" || true
+		read -r saved_connection saved_serial saved_signatures saved_chip_id < "$notes" || true
 		if [ "$saved_connection" = "$edl_connection" ]; then
 			dongle_info[chip_serial]=$saved_serial
 			dongle_info[signatures]=$saved_signatures
+			[[ $saved_chip_id =~ ^0x[0-9a-f]+$ ]] && dongle_info[chip_id]=$saved_chip_id
 		fi
 	fi
 }
@@ -571,7 +675,9 @@ describe_system() {
 		board Board:
 		host_name Host name:
 		kernel Kernel:
+		slot Active slot:
 		bootloader Bootloader:
+		chip_id Chip model:
 		chip_serial Chip serial:
 	END
 	case ${info[signatures]:-unknown} in
