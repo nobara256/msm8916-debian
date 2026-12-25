@@ -17,7 +17,8 @@
 # venus but that still allows for WiFi and modem to work)
 #
 # From postmarketOS; the steps after "Set the new custom firmware path" were
-# added for this dongle by the OpenStick image.
+# added for this dongle by the OpenStick image, and ab_get_slot was changed
+# for the Xiaomi Mi A1.
 #
 # msm-firmware-loader.service runs it once per boot, as root. Step by step:
 #   1. Mount a tmpfs (a filesystem in RAM) on $BASEDIR, with two directories:
@@ -38,15 +39,38 @@
 #
 
 # Get the slot suffix for A/B devices.
-# If qbootctl is available query the active slot using that, otherwise rely on
-# the kernel cmdline to contain the slot suffix.
-# On non-A/B devices the return value will be empty.
 # https://source.android.com/docs/core/architecture/bootloader/updating#slots
+# On non-A/B devices the return value will be empty.
+#
+# Changed for our boards: the kernel command line comes first, then qbootctl,
+# and qbootctl only where a partition boot_a exists. lk2nd's extlinux boot does
+# not add androidboot.slot_suffix. qbootctl finds the partitions in
+# /dev/disk/by-partlabel, which udev makes, and this script runs before udev:
+# without those links qbootctl answers "_a" whatever the active slot is. So the
+# links are made here for that one call, and removed again.
 ab_get_slot() {
-	if command -v qbootctl > /dev/null; then
+	ab_slot_suffix=$(grep -o 'androidboot\.slot_suffix=..' /proc/cmdline |  cut -d "=" -f2) || :
+	if [ -z "$ab_slot_suffix" ] && command -v qbootctl > /dev/null &&
+		grep -qx 'PARTNAME=boot_a' /sys/block/mmcblk*/mmcblk*p*/uevent
+	then
+		ab_links=/dev/disk/by-partlabel
+		ab_made_links=
+		if ! [ -d "$ab_links" ]; then
+			ab_made_links=yes
+			mkdir -p "$ab_links"
+			for ab_part in /sys/block/mmcblk*/mmcblk*p*; do
+				ab_name="$(sed -n 's/^PARTNAME=//p' "$ab_part"/uevent)"
+				ab_dev="$(sed -n 's/^DEVNAME=//p' "$ab_part"/uevent)"
+				if [ -n "$ab_name" ] && ! [ -e "$ab_links/$ab_name" ]; then
+					ln -s "../../$ab_dev" "$ab_links/$ab_name"
+				fi
+			done
+		fi
 		ab_slot_suffix=$(qbootctl -a | grep -o 'Active slot: ..' | cut -d ":" -f2 | xargs) || :
-	else
-		ab_slot_suffix=$(grep -o 'androidboot\.slot_suffix=..' /proc/cmdline |  cut -d "=" -f2) || :
+		if [ -n "$ab_made_links" ]; then
+			rm -f "$ab_links"/*
+			rmdir "$ab_links"
+		fi
 	fi
 	echo "$ab_slot_suffix"
 }

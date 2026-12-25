@@ -1,5 +1,6 @@
 # Debian packages on top of the minbase variant, installed without recommends.
-# The kernel and its modules come from the kernel workflow, the firmware blobs from the dongle itself.
+# The kernel and its modules come from the kernel workflow, the firmware blobs from the board itself.
+# One root filesystem serves both boards: the MSM8916 dongles and the Xiaomi Mi A1 (MSM8953).
 
 # base
 systemd
@@ -22,6 +23,8 @@ nano
 vim-tiny
 e2fsprogs
 fdisk
+# A/B slots (only the Mi A1 has them): marks each good boot, tells msm-firmware-loader the slot
+qbootctl
 
 # network
 network-manager

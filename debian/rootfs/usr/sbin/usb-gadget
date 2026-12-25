@@ -1,8 +1,8 @@
 #!/bin/sh
-# Make the dongle show up on a computer's USB port as two devices:
+# Make the board (a dongle or the Mi A1) show up on a computer's USB port as two devices:
 #
-#   - a network card     usb0 on the dongle     (type "CDC NCM")
-#   - a serial port      ttyGS0 on the dongle, /dev/ttyACM0 on the computer     (type "CDC ACM")
+#   - a network card     usb0 on the board     (type "CDC NCM")
+#   - a serial port      ttyGS0 on the board, /dev/ttyACM0 on the computer     (type "CDC ACM")
 #
 # Usage: usb-gadget start | stop       (usb-gadget.service runs it at boot)
 #
@@ -21,19 +21,35 @@ fail() {
 	exit 1
 }
 
+# Print the board's names in the device tree's "compatible" list, one per line, such as
+# "xiaomi,tissot" and then the chip, "qcom,msm8953". The kernel separates them with zero bytes.
+compatible() {
+	tr '\0' '\n' < /proc/device-tree/compatible
+}
+
 # Print the product name, such as "4G Wifi Dongle (Debian 13)". The parentheses run this in a
 # subshell, so the variables from os-release do not leak into this script.
 product_name() (
 	. /etc/os-release
-	echo "4G Wifi Dongle (${NAME%% *} ${VERSION_ID:-})"	# ${NAME%% *}: only the first word
+	case $(compatible | head -n1) in
+		xiaomi,tissot) board="Xiaomi Mi A1" ;;
+		*) board="4G Wifi Dongle" ;;
+	esac
+	echo "$board (${NAME%% *} ${VERSION_ID:-})"	# ${NAME%% *}: only the first word
 )
+
+# Print the chip's name, such as "MSM8916", from the last entry of the compatible list,
+# "qcom,msm8916". The computer shows it as the serial number.
+chip_name() {
+	compatible | tail -n1 | sed 's/^.*,//' | tr '[:lower:]' '[:upper:]'
+}
 
 start() {
 	modprobe libcomposite
 	mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
 	[ ! -e "$GADGET" ] || fail "$GADGET already exists"
 
-	# The USB controller. The dongle has exactly one.
+	# The USB controller. Both boards have exactly one.
 	controller=$(ls /sys/class/udc | head -n1)
 	[ -n "$controller" ] || fail "no USB device controller"
 
@@ -56,11 +72,11 @@ start() {
 	mkdir strings/0x409
 	echo Qualcomm > strings/0x409/manufacturer
 	product_name > strings/0x409/product
-	echo MSM8916 > strings/0x409/serialnumber
+	chip_name > strings/0x409/serialnumber
 
 	# The two functions. Fixed MAC addresses, so the computer sees the same network card every time.
 	mkdir functions/ncm.usb0
-	echo 02:00:00:00:00:01 > functions/ncm.usb0/dev_addr	# the dongle's side
+	echo 02:00:00:00:00:01 > functions/ncm.usb0/dev_addr	# the board's side
 	echo 02:00:00:00:00:02 > functions/ncm.usb0/host_addr	# the computer's side
 	mkdir functions/acm.usb0
 

@@ -1,0 +1,5 @@
+# Boards with A/B slots (the Xiaomi Mi A1): once the partition boot_a shows up, start
+# qbootctl.service, which marks the running slot as successful. The stock bootloader counts
+# the starts of a slot that never reported success, and gives up on it after 7.
+# The dongles have no boot_a, so this does nothing there.
+SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="boot_a", TAG+="systemd", ENV{SYSTEMD_WANTS}+="qbootctl.service"

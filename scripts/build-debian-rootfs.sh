@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# Build a minimal Debian root filesystem for the MSM8916 dongle.
+# Build a minimal Debian root filesystem for the MSM8916 dongle and the Xiaomi Mi A1
+# (MSM8953): the same one serves both.
 #
 # Usage: scripts/build-debian-rootfs.sh STEP
 #
@@ -85,6 +86,12 @@ enabled_units=(
 	serial-getty@ttyGS0.service             # login on the USB serial port
 )
 
+# The qbootctl package turns this on for every board. A udev rule of ours starts
+# it instead, and only where a partition boot_a exists (the Mi A1).
+ab_slot_units=(
+	qbootctl.service
+)
+
 # apt would download its package lists every day, which is too heavy for a
 # device with 457 MB of RAM.
 apt_timers=(
@@ -95,6 +102,7 @@ apt_timers=(
 # These must stay off.
 disabled_units=(
 	"${apt_timers[@]}"
+	"${ab_slot_units[@]}"
 	systemd-networkd.service                # would compete with NetworkManager
 	systemd-networkd-wait-online.service
 	ssh.socket                              # would compete with ssh.service
@@ -111,6 +119,11 @@ required_files=(
 	/usr/sbin/usb-gadget
 	/etc/profile.d/dongle-set-password.sh
 	/etc/systemd/system/user@0.service.d/no-root-manager.conf
+
+	# A/B slots
+	/usr/bin/qbootctl
+	/etc/udev/rules.d/90-qbootctl.rules
+	/etc/systemd/system/qbootctl.service.d/ab-slots-only.conf
 
 	# Network
 	/usr/sbin/NetworkManager
@@ -389,7 +402,7 @@ create_user() {
 # Turn on what the dongle needs at boot, and turn off what it does not.
 choose_units() {
 	in_rootfs systemctl enable "${enabled_units[@]}"
-	in_rootfs systemctl disable "${apt_timers[@]}"
+	in_rootfs systemctl disable "${apt_timers[@]}" "${ab_slot_units[@]}"
 
 	# Images are flashed at the size of their contents, and / grows to the whole
 	# partition at boot. Once it fills the partition, this does nothing. "systemctl
