@@ -387,6 +387,31 @@ To go back, enter EDL mode and run `edl w aboot backup-aboot.img`.
   your file is older, *before* you flash the bootloader.
 - It is not enough for a dongle with Android. See [From Android to Debian](#from-android-to-debian).
 
+## The Mi A1 (tissot)
+
+Work in progress on the branch `msm-tissot`: the same system for a bare Xiaomi Mi A1 board (MSM8953). So far only its
+bootloader is built here.
+
+The Mi A1 keeps its own bootloader, which is unlocked. That bootloader starts **lk2nd** from the `boot_a` or `boot_b`
+partition, and lk2nd starts the kernel named in `/extlinux/extlinux.conf`. lk2nd needs no signature, no qhypstub and no
+change to the partition table. `build-lk2nd-bootloader.sh` builds it from the same source and tag as lk1st, and makes
+two images:
+
+| File | What it does |
+|---|---|
+| `lk2nd-msm8953-<version>.img` | starts the kernel from `/extlinux/extlinux.conf` |
+| `lk2nd-msm8953-<version>-fastboot.img` | always stops in its fastboot mode, and changes nothing |
+
+**Good to know**
+
+- Use the fastboot image while the board has no `/boot` with an `extlinux.conf`. The normal image then falls back to
+  Android's way of starting. When that fails too, it marks its own slot "unbootable" in the partition table, and the
+  phone's bootloader stops starting it.
+- Each image must fit into 512 KiB: `fastboot flash boot` through lk2nd writes behind that, so lk2nd itself is kept. The
+  build checks it.
+- From lk2nd's fastboot, `fastboot oem reboot-edl` enters EDL mode without opening anything.
+- lk2nd 23.1 does not understand `fastboot set_active a`: it answers "unknown command".
+
 ## How it works
 
 ```mermaid
@@ -438,11 +463,12 @@ msm8916-debian
 │   ├── build-kernel.sh            fetch → patch → configure → dtb → compile → package
 │   ├── build-debian-rootfs.sh     build → verify → package
 │   ├── build-lk1st-bootloader.sh  fetch → compile → sign → package
+│   ├── build-lk2nd-bootloader.sh  fetch → compile → package, for the Mi A1
 │   ├── dongle-edl-backup.sh       backs up a dongle to your computer
 │   ├── edl-utils.sh               shows what is on a dongle; functions for the EDL scripts
 │   ├── prepare-edl-images.sh      downloads the builds, and makes the images with your settings
 │   └── write-edl-images.sh        writes the images, or a backup, to a dongle
-└── .github/workflows              run the three build scripts on GitHub
+└── .github/workflows              run the build scripts on GitHub
 ```
 
 The scripts keep everything they download or create out of this repository:
@@ -468,6 +494,7 @@ Fork this repository to run your own builds, and set `github_repo` in `scripts/p
 | `kernel` | `build-kernel.sh` | `kernel-<version>-msm8916` | 15 minutes |
 | `debian-rootfs` | `build-debian-rootfs.sh` | `debian-rootfs` | 1 minute |
 | `lk1st-bootloader` | `build-lk1st-bootloader.sh` | `lk1st-bootloader` | 1 minute |
+| `lk2nd-bootloader` | `build-lk2nd-bootloader.sh` | `lk2nd-bootloader`, for the Mi A1 | 1 minute |
 
 Start them on the Actions page, or from a terminal:
 
@@ -475,6 +502,7 @@ Start them on the Actions page, or from a terminal:
 gh workflow run kernel.yml
 gh workflow run debian-rootfs.yml
 gh workflow run lk1st-bootloader.yml
+gh workflow run lk2nd-bootloader.yml --ref msm-tissot
 ```
 
 <details>

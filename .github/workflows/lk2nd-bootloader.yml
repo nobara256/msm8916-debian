@@ -1,0 +1,61 @@
+# Builds lk2nd for the Xiaomi Mi A1 (tissot, MSM8953): the bootloader that the
+# phone's own unlocked bootloader starts, and that then starts our kernel. Takes
+# about 1 minute. No signature is needed.
+#
+# Download "lk2nd-bootloader" has two images for the boot_a or boot_b partition
+# (the normal one, and one that always stops in fastboot), what they were built
+# from, and checksums. Read "The Mi A1 (tissot)" in README.md before you flash one.
+#
+# All the work is done by scripts/build-lk2nd-bootloader.sh.
+
+name: lk2nd-bootloader
+run-name: lk2nd ${{ inputs.lk2nd_version }} bootloader
+
+on:
+  workflow_dispatch:
+    inputs:
+      lk2nd_version:
+        description: "Version to build: a release of msm8916-mainline/lk2nd"
+        default: "23.1"
+        required: true
+      lk2nd_commit:
+        description: "The commit of that release. The build stops if it is another one. Empty: do not check"
+        default: e9c8b21735c13dd7ace808b1e35451638f0a0c6d
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the bootloader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LK2ND_VERSION: ${{ inputs.lk2nd_version }}
+      LK2ND_COMMIT: ${{ inputs.lk2nd_commit }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      OUTPUT_DIR: out
+    steps:
+      - name: Get this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends make gcc-arm-none-eabi \
+            device-tree-compiler libfdt-dev python3
+      - name: Download lk2nd
+        run: scripts/build-lk2nd-bootloader.sh fetch
+      - name: Compile both images
+        run: scripts/build-lk2nd-bootloader.sh compile
+      - name: Check and package the result
+        run: scripts/build-lk2nd-bootloader.sh package
+      - name: Upload the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lk2nd-bootloader
+          path: out/dist/
+          if-no-files-found: error
+          compression-level: 0
