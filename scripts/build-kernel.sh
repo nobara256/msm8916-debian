@@ -9,7 +9,8 @@
 #
 #   fetch       Download the kernel source.
 #   patch       Optional: update the source to a kernel.org stable release, and
-#               apply our own fixes for it, if there are any.
+#               apply our own fixes for it, if there are any. Then apply our own
+#               changes to the source, if the chip has any.
 #   configure   Create the kernel configuration and check it.
 #   dtb         Build the device trees of our boards, with their overlays.
 #   compile     Build the kernel and its modules.
@@ -26,6 +27,7 @@
 #   kernel/dts/overlays/<soc>-<board>-<name>.dtso            merged into the board
 #   kernel/dts/overlays/optional/<soc>-<board>-<name>.dtso   only built
 #   kernel/patches/<soc>-<stable version>/*.patch            our fixes, see "patch"
+#   kernel/patches/<soc>/*.patch                 our changes, see "patch"
 
 # Stop at the first error, also inside functions and pipes, and treat unset
 # variables as errors.
@@ -405,11 +407,21 @@ fetch() {
 # by hand, on top of the source's own. For the files it touches, it replaces
 # kernel.org's patch, which then skips them. Without such a directory, every
 # change must fit.
+#
+# Then apply our own changes to the source, from kernel/patches/<soc>/, in the
+# order of their names, with or without a stable release. Each one says in its
+# header why it is needed.
 patch() {
 	if [ "$STABLE_VERSION" = none ]; then
 		echo "No stable release requested, the source stays as it is"
-		return
+	else
+		update_to_stable
 	fi
+	apply_our_changes
+}
+
+# Apply kernel.org's stable patch and our fixes for it. Used by patch.
+update_to_stable() {
 
 	local stable_major=${STABLE_VERSION%%.*}            # 7.3.9 -> 7
 	local stable_major_minor=${STABLE_VERSION%.*}       # 7.3.9 -> 7.3
@@ -479,6 +491,18 @@ patch() {
 	fi
 
 	echo "The source is now $STABLE_VERSION"
+}
+
+# Apply our own changes from kernel/patches/<soc>/. Used by patch.
+apply_our_changes() {
+	local changes_dir=$our_patches_dir/$SOC
+	local change
+
+	for change in "$changes_dir"/*.patch; do
+		[ -e "$change" ] || continue
+		echo "Our change: ${change#"$repo_dir"/}"
+		git -C "$source_dir" apply --whitespace=nowarn "$change"
+	done
 }
 
 

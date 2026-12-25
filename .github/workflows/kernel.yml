@@ -60,7 +60,7 @@ jobs:
             bc bison flex libssl-dev libelf-dev kmod rsync zstd xz-utils curl python3
       - name: Download the kernel source
         run: scripts/build-kernel.sh fetch
-      - name: Update it to the stable release
+      - name: Update it to the stable release, and apply our changes
         run: scripts/build-kernel.sh patch
       - name: Create and check the configuration
         run: scripts/build-kernel.sh configure
