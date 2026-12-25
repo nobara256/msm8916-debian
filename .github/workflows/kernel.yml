@@ -1,30 +1,38 @@
-# Builds the Linux kernel, its modules and the device trees of our boards, in
-# about 15 minutes.
+# Builds the Linux kernel, its modules and the device trees of one chip's boards,
+# in about 15 minutes: msm8916 for the dongles, msm8953 for the Xiaomi Mi A1.
 #
-# Download "kernel-<version>" has one tarball to unpack on the dongle's root
+# Download "kernel-<version>" has one tarball to unpack on the board's root
 # filesystem, the final kernel configuration and checksums.
 # scripts/prepare-edl-images.sh downloads it for you.
 #
 # All the work is done by scripts/build-kernel.sh.
 
 name: kernel
-run-name: Kernel ${{ inputs.stable_version || inputs.kernel_ref }}
+run-name: Kernel ${{ inputs.soc }} ${{ inputs.stable_version || inputs.kernel_ref }}
 
 on:
   workflow_dispatch:
     inputs:
-      kernel_ref:
-        description: "Source: tag, branch or commit of msm8916-mainline/linux. Needs a kernel/config/linux-X.Y.config"
-        default: 9dcac30e515c81993275c85ed0eca02a5fd2548e
+      soc:
+        description: "Chip: msm8916 (the dongles) or msm8953 (Xiaomi Mi A1)"
+        type: choice
+        options:
+          - msm8916
+          - msm8953
+        default: msm8916
         required: true
+      kernel_ref:
+        description: "Source: tag, branch or commit. Needs a kernel/config/<soc>-linux-X.Y.config. Empty: the chip's default"
+        default: ""
+        required: false
       stable_version:
-        description: "Update the source to this kernel.org release. Needs a line in kernel/stable/SHA256SUMS. Empty: no update"
-        default: 7.3.9
+        description: "Update the source to this kernel.org release. Needs a line in kernel/stable/SHA256SUMS. Empty: the chip's default, none: no update"
+        default: ""
         required: false
       version_suffix:
-        description: "End of the version name. Kernels with different names can be installed side by side"
-        default: -msm8916-nobara
-        required: true
+        description: "End of the version name. Kernels with different names can be installed side by side. Empty: -<soc>-nobara"
+        default: ""
+        required: false
 
 permissions:
   contents: read
@@ -35,6 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
+      SOC: ${{ inputs.soc }}
       KERNEL_REF: ${{ inputs.kernel_ref }}
       STABLE_VERSION: ${{ inputs.stable_version }}
       VERSION_SUFFIX: ${{ inputs.version_suffix }}

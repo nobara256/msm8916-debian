@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Xiaomi Mi A1 (tissot), as a bare main board: no screen, no touch, no
+ * speaker, no battery. Based on the kernel's own tissot device tree.
+ *
+ * Everything that needs one of the missing parts is turned off here. To use
+ * a part again, delete its lines below, or add an optional overlay that sets
+ * its status back to "okay".
+ */
+
+#include "msm8953-xiaomi-tissot.dts"
+
+/ {
+	model = "Xiaomi Mi A1 (bare board)";
+
+	/*
+	 * The picture that the bootloader leaves in memory. Without a screen
+	 * there is nothing to show it on, and it keeps the display's clocks on.
+	 */
+	chosen {
+		/delete-node/ framebuffer@90001000;
+	};
+};
+
+/* No screen: the display, its backlight and power, and the GPU */
+&mdss {
+	status = "disabled";
+};
+
+&pmi8950_wled {
+	status = "disabled";
+};
+
+&lab {
+	status = "disabled";
+};
+
+&ibb {
+	status = "disabled";
+};
+
+&gpu {
+	status = "disabled";
+};
+
+/* No touch screen: this bus has only the touch controllers on it */
+&i2c_3 {
+	status = "disabled";
+};
+
+/* No speaker: sound off. It also stalls at the 652.8 MHz CPU step (msm8953-mainline/linux#269) */
+&sound_card {
+	status = "disabled";
+};
+
+&max98927_codec {
+	status = "disabled";
+};
+
+/*
+ * No battery: reading the fuel gauge can hang forever (msm8953-mainline/linux#271).
+ * The charger stays on: the USB controller learns from it whether a cable is
+ * plugged in (usb-psy-name in the "usb3" node).
+ */
+&pmi8950_fg {
+	status = "disabled";
+};
