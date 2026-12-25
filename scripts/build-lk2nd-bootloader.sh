@@ -64,7 +64,8 @@ LK2ND_VERSION=${LK2ND_VERSION:-23.1}
 # change. Empty means: do not check.
 LK2ND_COMMIT=${LK2ND_COMMIT-e9c8b21735c13dd7ace808b1e35451638f0a0c6d}
 
-# The number at the end of the version name, as in 23.1-nobara-1.
+# The number in the version name, as in 23.1-1-nobara. It is not in the files'
+# names.
 BUILD_NUMBER=${BUILD_NUMBER:-1}
 
 # The compiler's name starts with this: arm-none-eabi-gcc. lk2nd is a 32-bit
@@ -126,7 +127,7 @@ built_image_name=build-$lk2nd_target/lk2nd.img
 
 # The names that lk2nd shows as its version: they have the build number, so
 # that "fastboot getvar version-bootloader" tells two builds apart.
-version_name=$LK2ND_VERSION-nobara-$BUILD_NUMBER
+version_name=$LK2ND_VERSION-$BUILD_NUMBER-nobara
 fastboot_version_name=$version_name-fastboot
 
 # The files to flash. Their names leave the build number out.

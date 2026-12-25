@@ -46,9 +46,6 @@ STABLE_VERSION=${STABLE_VERSION-7.3.9}
 # different names can be installed side by side.
 VERSION_SUFFIX=${VERSION_SUFFIX:--msm8916-nobara}
 
-# The number at the end of the tarball's name.
-BUILD_NUMBER=${BUILD_NUMBER:-1}
-
 # The compiler's name starts with this: aarch64-linux-gnu-gcc
 COMPILER_PREFIX=${COMPILER_PREFIX:-aarch64-linux-gnu-}
 
@@ -475,7 +472,7 @@ package() {
 	find "$package_dir" -type d -exec chmod 755 {} +
 	find "$package_dir" -type f -exec chmod 644 {} +
 
-	create_tarball "$results_dir/linux-$kernel_version-$BUILD_NUMBER.tar.gz"
+	create_tarball "$results_dir/linux-$kernel_version.tar.gz"
 	add_build_information "$kernel_version"
 	write_checksums
 }
@@ -599,7 +596,6 @@ write_checksums() {
 check_setting KERNEL_REF '[A-Za-z0-9][A-Za-z0-9._/-]*'
 check_setting STABLE_VERSION '([0-9]+\.[0-9]+\.[1-9][0-9]*)?'
 check_setting VERSION_SUFFIX '-[a-z0-9][a-z0-9.-]*'
-check_setting BUILD_NUMBER '[0-9]+'
 
 case ${1:-} in
 	fetch)     fetch ;;

@@ -48,7 +48,8 @@ LK1ST_VERSION=${LK1ST_VERSION:-23.1}
 # change. Empty means: do not check.
 LK1ST_COMMIT=${LK1ST_COMMIT-e9c8b21735c13dd7ace808b1e35451638f0a0c6d}
 
-# The number at the end of the version name, as in 23.1-nobara-1.
+# The number in the version name, as in 23.1-1-nobara. It is not in the file's
+# name.
 BUILD_NUMBER=${BUILD_NUMBER:-1}
 
 # The compiler's name starts with this: arm-none-eabi-gcc. The bootloader is a
@@ -115,8 +116,8 @@ unsigned_bootloader=$lk1st_dir/build-lk1st-msm8916/emmc_appsboot.mbn
 unsigned_qhypstub=$qhypstub_dir/qhypstub.elf
 
 # The name that lk1st shows as its version, and the file to flash.
-version_name=$LK1ST_VERSION-nobara-$BUILD_NUMBER
-signed_bootloader=$results_dir/lk1st-msm8916-hmuf02-v5-$version_name.mbn
+version_name=$LK1ST_VERSION-$BUILD_NUMBER-nobara
+signed_bootloader=$results_dir/lk1st-msm8916-hmuf02-v5-$LK1ST_VERSION-nobara.mbn
 
 # qhypstub is the same for all boards with this chip.
 signed_qhypstub=$results_dir/qhypstub-msm8916.mbn

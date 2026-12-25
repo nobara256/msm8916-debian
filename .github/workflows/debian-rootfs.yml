@@ -33,7 +33,6 @@ jobs:
       options: --privileged
     env:
       DEBIAN_RELEASE: ${{ inputs.release }}
-      BUILD_NUMBER: ${{ github.run_number }}
       OUTPUT_DIR: out
     steps:
       - name: Get this repository

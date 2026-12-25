@@ -36,9 +36,6 @@ trap 'echo "ERROR: line $LINENO failed: $BASH_COMMAND" >&2' ERR
 # The codename of the Debian release
 DEBIAN_RELEASE=${DEBIAN_RELEASE:-trixie}
 
-# The number at the end of the tarball's name
-BUILD_NUMBER=${BUILD_NUMBER:-0}
-
 # The names in the dongle's prompt: debian@dongle
 DONGLE_USER=${DONGLE_USER:-debian}
 DONGLE_HOSTNAME=${DONGLE_HOSTNAME:-dongle}
@@ -60,7 +57,7 @@ dongle_dir=${DONGLE_DIR:-$HOME/msm8916-debian-dongle}
 output_dir=$(realpath --canonicalize-missing "${OUTPUT_DIR:-$dongle_dir/build/debian-rootfs}")
 rootfs_dir=$output_dir/rootfs                   # the new system's / directory
 results_dir=$output_dir/dist                    # the finished files
-result_name=rootfs-debian-$DEBIAN_RELEASE-msm8916-$BUILD_NUMBER
+result_name=rootfs-debian-$DEBIAN_RELEASE-msm8916
 
 debian_mirror=http://deb.debian.org
 debian_components="main contrib non-free-firmware"
@@ -739,7 +736,6 @@ write_checksums() {
 # ------------------------------------------------------------------------------
 
 check_setting DEBIAN_RELEASE '[a-z]+'
-check_setting BUILD_NUMBER '[0-9]+'
 check_setting DONGLE_USER '[a-z][a-z0-9-]{0,31}'
 check_setting DONGLE_HOSTNAME '[a-z0-9-]{1,63}'
 

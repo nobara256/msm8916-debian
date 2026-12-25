@@ -38,7 +38,6 @@ jobs:
       KERNEL_REF: ${{ inputs.kernel_ref }}
       STABLE_VERSION: ${{ inputs.stable_version }}
       VERSION_SUFFIX: ${{ inputs.version_suffix }}
-      BUILD_NUMBER: ${{ github.run_number }}
       OUTPUT_DIR: out
     steps:
       - name: Get this repository
