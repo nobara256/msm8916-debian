@@ -1,22 +1,29 @@
 #!/bin/bash
 #
-# Prepare everything that write-edl-images.sh writes to the dongle in EDL mode:
-# download the latest builds from GitHub, and make the images with your settings.
-# Runs on your computer, without root.
+# Prepare everything that is written to a board in EDL mode: download the latest
+# builds from GitHub, and make the images with your settings. Runs on your
+# computer, without root.
 #
-# Usage: scripts/prepare-edl-images.sh [-y] [CONFIG_FILE]
+# Usage: scripts/prepare-edl-images.sh [-y] [--device dongle|tissot] [CONFIG_FILE]
 #
-# CONFIG_FILE is dongle.conf in the repository, unless you name another one. Copy
-# dongle.conf.example to dongle.conf and fill it in first.
+# --device chooses the board:
+#
+#   dongle    the 4G modem dongles (HMUF02, MSM8916). The default.
+#   tissot    the Xiaomi Mi A1 main board (MSM8953)
+#
+# CONFIG_FILE is <device>.conf in the repository, unless you name another one: so
+# dongle.conf or tissot.conf. Copy <device>.conf.example to it and fill it in first.
 #
 # With -y, it asks nothing. It downloads the latest builds if they are not here yet,
 # and lets all SSH keys log in whose private part is on this computer too.
 #
 # The downloads are the kernel, the Debian root filesystem and the bootloader. They
-# stay in ~/msm8916-debian-dongle/downloads/, so each build is downloaded only once.
+# stay in <device folder>/downloads/, so each build is downloaded only once. The
+# results go to a new directory, <device folder>/images/<date>-<time>/. The device
+# folder is ~/msm8916-debian-dongle for the dongle, ~/msm8953-debian-tissot for the
+# Mi A1; DONGLE_DIR or TISSOT_DIR set another one.
 #
-# The results go to a new directory, ~/msm8916-debian-dongle/images/<date>-<time>/. To
-# use another place than ~/msm8916-debian-dongle, set the variable DONGLE_DIR.
+# For the dongle:
 #
 #   boot.img              for the "boot" partition: kernel, device tree, boot config
 #   debian-rootfs.img     for the "rootfs" partition: Debian with your settings.
@@ -24,13 +31,27 @@
 #                         when the dongle boots.
 #   lk1st-….mbn           the bootloader, and the small program that runs before it.
 #   qhypstub-….mbn        Only a dongle that still has Android needs these two.
-#   SHA256SUMS            the checksums of these four
-#   ssh_host_ed25519_key  the dongle's SSH identity, if a new one was made
 #
-# The images hold your Wi-Fi password and the dongle's private SSH host key, so
-# only you can read them. Never publish them.
+# For the Mi A1, which has A/B slots (X is the slot that the stock bootloader
+# starts, a or b):
 #
-# This script never writes to the dongle. It prints the command for that at the end.
+#   boot.img              for "system_X": the ext2 filesystem that lk2nd reads,
+#                         with kernel, device tree and boot config. 256 MiB, much
+#                         less than the partition. Debian mounts it as /boot by its
+#                         UUID, so the slot does not matter.
+#   debian-rootfs.img     for "userdata": Debian with your settings. It grows to the
+#                         whole partition when the board boots.
+#   lk2nd-….img           for "boot_X": the bootloader that the stock one starts
+#
+# For both:
+#
+#   SHA256SUMS            the checksums of the files above
+#   ssh_host_ed25519_key  the board's SSH identity, if a new one was made
+#
+# The images may hold your Wi-Fi password, and they hold the board's private SSH
+# host key, so only you can read them. Never publish them.
+#
+# This script never writes to a board. It prints what to do next at the end.
 
 # Stop at the first error, also inside functions and pipes, and treat unset
 # variables as errors.
@@ -49,57 +70,139 @@ umask 077
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 
-# Read the arguments: the option -y, and the config file.
+usage="usage: $0 [-y] [--device dongle|tissot] [CONFIG_FILE]"
+
+# Read the arguments: the options -y and --device, and the config file.
 assume_yes=
+device=dongle
 config_file=
-for argument in "$@"; do
-	case $argument in
+while [ $# -gt 0 ]; do
+	case $1 in
 		-y | --yes) assume_yes=yes ;;
-		-*)         echo "usage: $0 [-y] [CONFIG_FILE]" >&2; exit 1 ;;
-		*)          config_file=$argument ;;
+		--device)   [ $# -ge 2 ] || { echo "$usage" >&2; exit 1; }; device=$2; shift ;;
+		--device=*) device=${1#--device=} ;;
+		-*)         echo "$usage" >&2; exit 1 ;;
+		*)          config_file=$1 ;;
 	esac
+	shift
 done
-config_file=${config_file:-$repo_dir/dongle.conf}
+
+
+# ------------------------------------------------------------------------------
+# The boards
+# ------------------------------------------------------------------------------
+
+github_repo=nobara256/msm8916-debian
+board_user=debian
+
+# The bootloaders read the boot filesystem themselves, and know only old
+# features of ext2. These are the ones of the dongle's original boot partition.
+# lk2nd reads its ext2 with the same code as lk1st.
+boot_filesystem_features="ext_attr resize_inode dir_index filetype sparse_super large_file"
+
+case $device in
+	dongle)
+		device_name="the dongle"
+		soc=msm8916
+		board=msm8916-hmuf02-v5
+		device_dir=${DONGLE_DIR:-$HOME/msm8916-debian-dongle}
+		default_hostname=dongle
+
+		# The kernel workflow's runs are named "Kernel <soc> ...". Older ones,
+		# from before the Mi A1, only had the version: they were all for MSM8916.
+		kernel_run_title='^Kernel (msm8916|[0-9])'
+
+		# The bootloader: lk1st, and qhypstub, which runs before it. A * stands
+		# for the version. The marker is text that each file must contain.
+		bootloader_workflow=lk1st-bootloader
+		bootloader_pattern="lk1st-$board-*.mbn"
+		bootloader_marker=lk1st-msm8916
+		extra_bootloader_file=qhypstub-msm8916.mbn
+		extra_bootloader_marker=qhypstub
+		bootloader_partition_bytes=1048576          # aboot
+
+		# The partitions of the HMUF02, in bytes. boot.img fills its partition.
+		boot_partition_name=boot
+		boot_partition_bytes=67108864
+		boot_image_bytes=$boot_partition_bytes
+		rootfs_partition_name=rootfs
+		rootfs_partition_bytes=3730799104
+
+		# How Debian finds /boot: the line in the root filesystem's fstab stays.
+		boot_fstab_source=
+
+		# The dongle is reached over Wi-Fi.
+		wifi_required=yes
+
+		# What the kernel needs to boot:
+		#
+		#   root=PARTLABEL=rootfs   the partition named "rootfs" is /
+		#   rw rootwait             mount it writable, and wait until the eMMC is ready
+		#   console=, earlycon      show kernel messages on the UART serial port
+		#   swiotlb=4096            a small buffer (8 MB instead of 64), to save memory
+		#   no_framebuffer=true     there is no screen
+		required_kernel_cmdline="earlycon root=PARTLABEL=rootfs console=ttyMSM0,115200 no_framebuffer=true rw rootwait swiotlb=4096"
+		;;
+	tissot)
+		device_name="the Mi A1"
+		soc=msm8953
+		board=msm8953-xiaomi-tissot-nobara
+		device_dir=${TISSOT_DIR:-$HOME/msm8953-debian-tissot}
+		default_hostname=tissot
+
+		kernel_run_title='^Kernel msm8953'
+
+		# lk2nd, which the stock bootloader starts from boot_a or boot_b. Not the
+		# "-fastboot" build: that one never starts a kernel.
+		bootloader_workflow=lk2nd-bootloader
+		bootloader_pattern="lk2nd-msm8953-*-nobara.img"
+		bootloader_marker=lk2nd-msm8953
+		extra_bootloader_file=
+		extra_bootloader_marker=
+		bootloader_partition_bytes=67108864         # boot_a, boot_b
+
+		# The partitions of tissot (64 GB model), in bytes, from its partition
+		# table. lk2nd looks for extlinux.conf on ext2 filesystems over 16 MiB,
+		# so boot.img needs only part of the 3 GiB "system" partition.
+		boot_partition_name=system_a/system_b
+		boot_partition_bytes=3221225472
+		boot_image_bytes=268435456
+		rootfs_partition_name=userdata
+		rootfs_partition_bytes=55087439360
+
+		# system_a or system_b: either may hold /boot, so it is found by the
+		# filesystem's UUID, which this script chooses.
+		boot_fstab_source=UUID
+
+		# It works without Wi-Fi: over USB (network and serial console).
+		wifi_required=
+
+		# What the kernel needs to boot:
+		#
+		#   root=PARTLABEL=userdata   the partition named "userdata" is /
+		#   rw rootwait               mount it writable, and wait until the eMMC is ready
+		#   console=, earlycon        kernel messages on the UART pads. The device tree
+		#                             names no serial port for early messages, so
+		#                             earlycon gets the address.
+		required_kernel_cmdline="earlycon=msm_serial_dm,0x78af000 console=ttyMSM0,115200 root=PARTLABEL=userdata rw rootwait"
+		;;
+	*)
+		echo "ERROR: unknown --device: '$device', must be dongle or tissot" >&2
+		exit 1
+		;;
+esac
+
+config_file=${config_file:-$repo_dir/$device.conf}
 
 # Everything we download and create goes here, outside of the repository.
-dongle_dir=$(realpath --canonicalize-missing "${DONGLE_DIR:-$HOME/msm8916-debian-dongle}")
-downloads_dir=$dongle_dir/downloads
-images_dir=$dongle_dir/images/$(date +%Y-%m-%d-%H%M%S)
+device_dir=$(realpath --canonicalize-missing "$device_dir")
+downloads_dir=$device_dir/downloads
+images_dir=$device_dir/images/$(date +%Y-%m-%d-%H%M%S)
 
 # Where the images are put together. It is deleted at the end.
 work_dir=$images_dir/work
 rootfs_dir=$work_dir/rootfs                     # the contents of debian-rootfs.img
 boot_dir=$work_dir/boot                         # the contents of boot.img
-
-
-# ------------------------------------------------------------------------------
-# The dongle
-# ------------------------------------------------------------------------------
-
-github_repo=nobara256/msm8916-debian
-board=msm8916-hmuf02-v5
-dongle_user=debian
-
-# The files in the bootloader build. A * stands for the version.
-lk1st_pattern="lk1st-$board-*.mbn"
-qhypstub_name=qhypstub-msm8916.mbn
-
-# The partitions of the HMUF02, in bytes
-boot_partition_bytes=67108864
-rootfs_partition_bytes=3730799104
-
-# What the kernel needs to boot:
-#
-#   root=PARTLABEL=rootfs   the partition named "rootfs" is /
-#   rw rootwait             mount it writable, and wait until the eMMC is ready
-#   console=, earlycon      show kernel messages on the UART serial port
-#   swiotlb=4096            a small buffer (8 MB instead of 64), to save memory
-#   no_framebuffer=true     there is no screen
-required_kernel_cmdline="earlycon root=PARTLABEL=rootfs console=ttyMSM0,115200 no_framebuffer=true rw rootwait swiotlb=4096"
-
-# The bootloader (lk1st) reads the boot partition itself, and knows only old
-# features of the ext2 filesystem. These are the ones of the original partition.
-boot_filesystem_features="ext_attr resize_inode dir_index filetype sparse_super large_file"
 
 # Free space to leave in the root image, for the time before it has grown
 rootfs_free_mb=64
@@ -138,7 +241,7 @@ ask() {
 # Run a command that thinks it is root. This uses a "user namespace": in there,
 # your own user id looks like root's, and the other ids are spare ones that
 # /etc/subuid reserves for you. That way files can belong to root or to the
-# dongle's user, without real root rights on this computer.
+# board's user, without real root rights on this computer.
 as_fake_root() {
 	unshare --map-auto --map-root-user --setuid 0 --setgid 0 "$@"
 }
@@ -179,7 +282,7 @@ clean_up() {
 setting_names=(
 	WIFI_NAME WIFI_PASSWORD WIFI_COUNTRY
 	STATIC_IP GATEWAY DNS_SERVER
-	DONGLE_HOSTNAME TIMEZONE SSH_HOST_KEY EXTRA_KERNEL_CMDLINE
+	DONGLE_HOSTNAME TIMEZONE SSH_HOST_KEY EXTRA_KERNEL_CMDLINE RADIOS_OFF
 	KERNEL_TARBALL ROOTFS_TARBALL BOOTLOADER_DIR
 )
 
@@ -187,7 +290,7 @@ read_settings() {
 	local name
 
 	if [ ! -f "$config_file" ]; then
-		die "$config_file does not exist. Copy dongle.conf.example to dongle.conf and fill it in"
+		die "$config_file does not exist. Copy $device.conf.example to $device.conf and fill it in"
 	fi
 
 	# It holds the Wi-Fi password, so nobody else should be able to read it.
@@ -208,7 +311,7 @@ read_settings() {
 	# shellcheck source=/dev/null
 	source "$config_file"
 
-	DONGLE_HOSTNAME=${DONGLE_HOSTNAME:-dongle}
+	DONGLE_HOSTNAME=${DONGLE_HOSTNAME:-$default_hostname}
 	TIMEZONE=${TIMEZONE:-Etc/UTC}
 	DNS_SERVER=${DNS_SERVER:-$GATEWAY}
 
@@ -234,11 +337,17 @@ check_setting() {
 }
 
 check_settings() {
+	local name
 	local number='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'        # 0 to 255
 	local ip_address="$number\.$number\.$number\.$number"
 
 	if [ -z "$WIFI_NAME" ]; then
-		die "WIFI_NAME in $config_file is empty"
+		if [ "$wifi_required" = yes ]; then
+			die "WIFI_NAME in $config_file is empty"
+		fi
+		for name in WIFI_PASSWORD WIFI_COUNTRY STATIC_IP GATEWAY; do
+			[ -z "${!name}" ] || die "$name in $config_file needs WIFI_NAME too"
+		done
 	fi
 	if [ "$(printf '%s' "$WIFI_NAME" | wc -c)" -gt 32 ]; then
 		die "WIFI_NAME in $config_file: Wi-Fi names have at most 32 characters"
@@ -253,11 +362,16 @@ check_settings() {
 	check_setting DONGLE_HOSTNAME '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?' "only a-z, 0-9 and - are allowed"
 	check_setting TIMEZONE '[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*' "must look like Asia/Kolkata"
 	check_setting EXTRA_KERNEL_CMDLINE '[ -~]+' "must be one line of normal characters"
+	check_setting RADIOS_OFF 'yes' "must be 'yes' or empty"
+
+	if [ "$RADIOS_OFF" = yes ] && [ -n "$WIFI_NAME" ]; then
+		die "RADIOS_OFF in $config_file turns Wi-Fi off too, so WIFI_NAME must be empty"
+	fi
 
 	if [ -n "$STATIC_IP" ] && [ -z "$GATEWAY" ]; then
 		die "STATIC_IP also needs GATEWAY, the address of your router"
 	fi
-	if [ -z "$WIFI_PASSWORD" ]; then
+	if [ -n "$WIFI_NAME" ] && [ -z "$WIFI_PASSWORD" ]; then
 		echo "WARNING: WIFI_PASSWORD is empty, so '$WIFI_NAME' must be an open network"
 	fi
 }
@@ -265,7 +379,7 @@ check_settings() {
 check_programs() {
 	local program
 
-	for program in unshare tar mke2fs e2fsck resize2fs dumpe2fs debugfs ssh-keygen; do
+	for program in unshare tar mke2fs e2fsck resize2fs dumpe2fs debugfs ssh-keygen uuidgen; do
 		if ! command -v "$program" > /dev/null; then
 			die "this program is missing on your computer: $program"
 		fi
@@ -281,14 +395,14 @@ check_programs() {
 # SSH keys
 # ------------------------------------------------------------------------------
 
-# Ask which of your public keys may log in to the dongle. The private keys stay
+# Ask which of your public keys may log in to the board. The private keys stay
 # on this computer, and this script never reads them.
 # The result is the file authorized_keys in work_dir.
 choose_login_keys() {
 	local authorized_keys=$work_dir/authorized_keys
 	local public_key
 
-	headline "SSH keys that may log in as $dongle_user"
+	headline "SSH keys that may log in as $board_user"
 	: > "$authorized_keys"
 
 	for public_key in "$HOME"/.ssh/*.pub; do
@@ -301,7 +415,7 @@ choose_login_keys() {
 			echo "Skipped $(basename "$public_key"): its private part is not here"
 			continue
 		fi
-		if ask "Copy $(basename "$public_key") to the dongle?"; then
+		if ask "Copy $(basename "$public_key") to $device_name?"; then
 			cat "$public_key" >> "$authorized_keys"
 			echo >> "$authorized_keys"        # in case the file has no newline at the end
 		fi
@@ -309,16 +423,17 @@ choose_login_keys() {
 
 	if [ ! -s "$authorized_keys" ]; then
 		echo "WARNING: no key chosen, so you cannot log in over SSH at first. Log in over the"
-		echo "USB serial port instead (picocom /dev/ttyACM0) and run: passwd $dongle_user"
+		echo "USB serial port instead (scripts/usb-console.py --board $device shell) and run:"
+		echo "passwd $board_user"
 	fi
 }
 
-# Take the dongle's own SSH key from SSH_HOST_KEY, or make a new one.
+# Take the board's own SSH key from SSH_HOST_KEY, or make a new one.
 # The result is the file ssh_host_ed25519_key in work_dir.
 prepare_host_key() {
 	local host_key=$work_dir/ssh_host_ed25519_key
 
-	headline "The dongle's SSH identity"
+	headline "The SSH identity of $device_name"
 
 	if [ -n "$SSH_HOST_KEY" ]; then
 		[ -f "$SSH_HOST_KEY" ] || die "SSH_HOST_KEY: $SSH_HOST_KEY does not exist"
@@ -331,7 +446,7 @@ prepare_host_key() {
 
 	# Calculate the public key from the private one, so the two always fit. The
 	# empty password (-P '') makes this fail for a key that has a password, which
-	# the dongle could not use.
+	# the board could not use.
 	if ! ssh-keygen -y -P '' -f "$host_key" > "$host_key.pub" 2> /dev/null; then
 		die "SSH_HOST_KEY must be a private key without a password"
 	fi
@@ -363,10 +478,10 @@ get_builds() {
 
 	[ -n "$KERNEL_TARBALL" ] || needed_workflows+=(kernel)
 	[ -n "$ROOTFS_TARBALL" ] || needed_workflows+=(debian-rootfs)
-	[ -n "$BOOTLOADER_DIR" ] || needed_workflows+=(lk1st-bootloader)
+	[ -n "$BOOTLOADER_DIR" ] || needed_workflows+=("$bootloader_workflow")
 	if [ "${#needed_workflows[@]}" -gt 0 ]; then
-		if ! command -v gh > /dev/null; then
-			die "the GitHub program 'gh' is missing. Install it, or set KERNEL_TARBALL, ROOTFS_TARBALL and BOOTLOADER_DIR"
+		if ! command -v gh > /dev/null || ! command -v jq > /dev/null; then
+			die "the programs 'gh' and 'jq' are needed. Install them, or set KERNEL_TARBALL, ROOTFS_TARBALL and BOOTLOADER_DIR"
 		fi
 		for workflow in "${needed_workflows[@]}"; do
 			find_latest_build "$workflow"
@@ -383,7 +498,7 @@ get_builds() {
 		ROOTFS_TARBALL=$found_file
 	fi
 	if [ -z "$BOOTLOADER_DIR" ]; then
-		find_in_build lk1st-bootloader "$lk1st_pattern"
+		find_in_build "$bootloader_workflow" "$bootloader_pattern"
 		BOOTLOADER_DIR=$(dirname "$found_file")
 	fi
 
@@ -395,19 +510,29 @@ get_builds() {
 	echo "Bootloader:      $BOOTLOADER_DIR"
 }
 
-# Find the latest successful build of a workflow. The results are in build_run_id and
-# build_dir.
+# Find the latest successful build of a workflow. For the kernel, it must be one
+# for this board's chip: the workflow builds for both. The results are in
+# build_run_id and build_dir.
 # Usage: find_latest_build WORKFLOW
 find_latest_build() {
 	local workflow=$1
+	local title='.'
 	local run_id
 	local run_number
 
+	if [ "$workflow" = kernel ]; then
+		title=$kernel_run_title
+	fi
 	read -r run_id run_number < <(
 		gh run list --repo "$github_repo" --workflow "$workflow.yml" \
-			--status success --limit 1 \
-			--json databaseId,number --jq '.[] | "\(.databaseId) \(.number)"'
+			--status success --limit 50 \
+			--json databaseId,number,displayTitle |
+			jq -r --arg title "$title" \
+				'[.[] | select(.displayTitle | test($title))][0] | "\(.databaseId) \(.number)"'
 	) || die "found no successful build of $workflow"
+	if [ -z "$run_id" ] || [ "$run_id" = null ]; then
+		die "found no successful build of $workflow for $soc"
+	fi
 	build_run_id[$workflow]=$run_id
 	build_dir[$workflow]=$downloads_dir/$workflow-$run_number
 }
@@ -472,24 +597,37 @@ find_in_build() {
 	) || die "the files in $directory are damaged. Delete that directory and try again"
 }
 
-# Find the two files of the bootloader in BOOTLOADER_DIR. The results are in
-# lk1st_file and qhypstub_file.
+# Find the file(s) of the bootloader in BOOTLOADER_DIR. The results are in
+# bootloader_files: the bootloader first, then, for the dongle, qhypstub.
 check_bootloader() {
 	local found_files
+	local extra_file
+	local file
 
 	[ -d "$BOOTLOADER_DIR" ] || die "BOOTLOADER_DIR: $BOOTLOADER_DIR does not exist"
 
 	# shellcheck disable=SC2206
-	found_files=("$BOOTLOADER_DIR"/$lk1st_pattern)
+	found_files=("$BOOTLOADER_DIR"/$bootloader_pattern)
 	if [ "${#found_files[@]}" != 1 ] || [ ! -f "${found_files[0]}" ]; then
-		die "$BOOTLOADER_DIR must have exactly one file $lk1st_pattern"
+		die "$BOOTLOADER_DIR must have exactly one file $bootloader_pattern"
 	fi
-	lk1st_file=${found_files[0]}
-	qhypstub_file=$BOOTLOADER_DIR/$qhypstub_name
-	[ -f "$qhypstub_file" ] || die "there is no $qhypstub_name in $BOOTLOADER_DIR"
+	bootloader_files=("${found_files[0]}")
+	grep --quiet --text --fixed-strings "$bootloader_marker" "${found_files[0]}" ||
+		die "${found_files[0]} is not $bootloader_marker"
 
-	grep --quiet --text --fixed-strings lk1st-msm8916 "$lk1st_file" || die "$lk1st_file is not lk1st"
-	grep --quiet --text --fixed-strings qhypstub "$qhypstub_file" || die "$qhypstub_file is not qhypstub"
+	if [ -n "$extra_bootloader_file" ]; then
+		extra_file=$BOOTLOADER_DIR/$extra_bootloader_file
+		[ -f "$extra_file" ] || die "there is no $extra_bootloader_file in $BOOTLOADER_DIR"
+		grep --quiet --text --fixed-strings "$extra_bootloader_marker" "$extra_file" ||
+			die "$extra_file is not $extra_bootloader_marker"
+		bootloader_files+=("$extra_file")
+	fi
+
+	for file in "${bootloader_files[@]}"; do
+		if [ "$(stat --format=%s "$file")" -gt "$bootloader_partition_bytes" ]; then
+			die "$file is bigger than its partition"
+		fi
+	done
 }
 
 
@@ -556,12 +694,42 @@ write_system_settings() {
 
 	write_hostname
 	write_timezone
-	write_wifi_connection | write_rootfs_file 600 \
-		etc/NetworkManager/system-connections/wifi.nmconnection
+	if [ -n "$WIFI_NAME" ]; then
+		write_wifi_connection | write_rootfs_file 600 \
+			etc/NetworkManager/system-connections/wifi.nmconnection
+	fi
 	if [ -n "$WIFI_COUNTRY" ]; then
 		write_wifi_country
 	fi
+	if [ "$RADIOS_OFF" = yes ]; then
+		write_radios_off
+	fi
+	if [ -n "$boot_fstab_source" ]; then
+		write_boot_fstab
+	fi
 	write_ssh_keys
+}
+
+# Keep the modem and the Wi-Fi/Bluetooth chip from starting: for a board without
+# antennas. "install ... /bin/false" also stops loading by alias and as a
+# dependency. To turn them on again, delete the file and restart.
+write_radios_off() {
+	write_rootfs_file 644 etc/modprobe.d/radios-off.conf <<-END
+		# RADIOS_OFF in the image's settings: the radios stay off. Delete this
+		# file and restart to use them (with antennas connected).
+		# Modem (LTE and GPS)
+		install qcom_q6v5_mss /bin/false
+		# WCNSS: the chip, its control channel, Wi-Fi and Bluetooth
+		install qcom_wcnss_pil /bin/false
+		install wcnss_ctrl /bin/false
+		install wcn36xx /bin/false
+		install btqcomsmd /bin/false
+	END
+}
+
+# Mount /boot by the UUID of boot.img, wherever it was written.
+write_boot_fstab() {
+	echo "UUID=$boot_uuid /boot ext2 defaults,nofail 0 2" | write_rootfs_file 644 etc/fstab
 }
 
 write_hostname() {
@@ -642,12 +810,12 @@ write_wifi_country() {
 }
 
 write_ssh_keys() {
-	local user_ssh_dir=$rootfs_dir/home/$dongle_user/.ssh
+	local user_ssh_dir=$rootfs_dir/home/$board_user/.ssh
 
 	write_rootfs_file 600 etc/ssh/ssh_host_ed25519_key < "$work_dir/ssh_host_ed25519_key"
 	write_rootfs_file 644 etc/ssh/ssh_host_ed25519_key.pub < "$work_dir/ssh_host_ed25519_key.pub"
 
-	# The home directory belongs to the dongle's user, whose id is 1000.
+	# The home directory belongs to the board's user, whose id is 1000.
 	if [ -s "$work_dir/authorized_keys" ]; then
 		as_fake_root install -m 600 -o 1000 -g 1000 \
 			"$work_dir/authorized_keys" "$user_ssh_dir/authorized_keys"
@@ -659,16 +827,18 @@ write_ssh_keys() {
 # Make the images
 # ------------------------------------------------------------------------------
 
-# boot.img is as big as the partition, and laid out like the original one.
+# boot.img is laid out like the dongle's original boot partition. For the dongle
+# it is as big as the partition; for the Mi A1, as big as boot_image_bytes.
 make_boot_image() {
 	local image=$work_dir/boot.img
 
 	headline "Making boot.img"
-	truncate --size="$boot_partition_bytes" "$image"
+	truncate --size="$boot_image_bytes" "$image"
 	as_fake_root mke2fs -q -F \
 		-t ext2 \
 		-b 4096 -I 256 -N 16384 -m 5 \
 		-O "none,${boot_filesystem_features// /,}" \
+		-U "$boot_uuid" \
 		-E no_copy_xattrs \
 		-d "$boot_dir" \
 		"$image"
@@ -764,8 +934,14 @@ check_boot_image() {
 		problem "boot.img has features the bootloader may not know: $features"
 	fi
 
-	if [ "$(stat --format=%s "$image")" != "$boot_partition_bytes" ]; then
-		problem "boot.img is not as big as the partition"
+	if [ "$(stat --format=%s "$image")" != "$boot_image_bytes" ]; then
+		problem "boot.img is not $boot_image_bytes bytes"
+	fi
+	if [ "$boot_image_bytes" -gt "$boot_partition_bytes" ]; then
+		problem "boot.img is bigger than the partition $boot_partition_name"
+	fi
+	if [ "$(dumpe2fs -h "$image" 2> /dev/null | sed -n 's/^Filesystem UUID: *//p')" != "$boot_uuid" ]; then
+		problem "boot.img does not have the UUID $boot_uuid"
 	fi
 
 	# Are the files there that the bootloader is told to load?
@@ -785,16 +961,25 @@ check_rootfs_image() {
 	e2fsck -f -n "$image" > /dev/null 2>&1 || problem "debian-rootfs.img has a damaged filesystem"
 
 	if [ "$(stat --format=%s "$image")" -gt "$rootfs_partition_bytes" ]; then
-		problem "debian-rootfs.img is bigger than the partition"
+		problem "debian-rootfs.img is bigger than the partition $rootfs_partition_name"
 	fi
 
 	check_file_in "$image" "/usr/lib/modules/$kernel_version/modules.dep"
 	check_file_in "$image" /usr/sbin/msm-firmware-loader.sh
 	check_file_in "$image" /etc/systemd/system/local-fs.target.wants/systemd-growfs-root.service
-	check_file_in "$image" /etc/NetworkManager/system-connections/wifi.nmconnection
+	if [ -n "$WIFI_NAME" ]; then
+		check_file_in "$image" /etc/NetworkManager/system-connections/wifi.nmconnection
+	fi
+	if [ "$RADIOS_OFF" = yes ]; then
+		check_file_in "$image" /etc/modprobe.d/radios-off.conf
+	fi
+	if [ -n "$boot_fstab_source" ] &&
+		! look_into "$image" 'cat /etc/fstab' | grep -q "^UUID=$boot_uuid /boot "; then
+		problem "debian-rootfs.img does not mount boot.img (UUID $boot_uuid) as /boot"
+	fi
 	check_file_in "$image" /etc/ssh/ssh_host_ed25519_key
 	if [ -s "$work_dir/authorized_keys" ]; then
-		check_file_in "$image" "/home/$dongle_user/.ssh/authorized_keys"
+		check_file_in "$image" "/home/$board_user/.ssh/authorized_keys"
 	fi
 
 	# The "4" lets sudo run as root. It gets lost if files are copied carelessly.
@@ -812,15 +997,20 @@ check_rootfs_image() {
 finish() {
 	local saved_host_key=$images_dir/ssh_host_ed25519_key
 
+	local file
+	local bootloader_names=()
+
 	mv "$work_dir/boot.img" "$work_dir/debian-rootfs.img" "$images_dir/"
-	install -m 600 "$lk1st_file" "$qhypstub_file" "$images_dir/"
+	install -m 600 "${bootloader_files[@]}" "$images_dir/"
+	for file in "${bootloader_files[@]}"; do
+		bootloader_names+=("$(basename "$file")")
+	done
 	if [ -z "$SSH_HOST_KEY" ]; then
 		cp "$work_dir/ssh_host_ed25519_key" "$saved_host_key"
 	fi
 	(
 		cd "$images_dir"
-		sha256sum boot.img debian-rootfs.img \
-			"$(basename "$lk1st_file")" "$qhypstub_name" > SHA256SUMS
+		sha256sum boot.img debian-rootfs.img "${bootloader_names[@]}" > SHA256SUMS
 	)
 
 	headline "Done: $images_dir"
@@ -831,21 +1021,36 @@ finish() {
 	)
 
 	if [ -z "$SSH_HOST_KEY" ]; then
-		headline "Keep the dongle's SSH identity"
+		headline "Keep the SSH identity of $device_name"
 		echo "This build made a new one. If you use it again for the next build, your computer"
-		echo "will not warn you that the dongle's identity has changed. Copy it to a safe place:"
+		echo "will not warn you that the board's identity has changed. Copy it to a safe place:"
 		echo
-		echo "  cp $saved_host_key ~/.ssh/dongle_host_key"
+		echo "  cp $saved_host_key ~/.ssh/${default_hostname}_host_key"
 		echo
 		echo "and write this in $config_file:"
 		echo
-		echo "  SSH_HOST_KEY='~/.ssh/dongle_host_key'"
+		echo "  SSH_HOST_KEY='~/.ssh/${default_hostname}_host_key'"
 	fi
 
-	headline "To write it, with the dongle in EDL mode"
-	echo "This replaces the system on the dongle, and everything that is stored on it."
-	echo
-	echo "  scripts/write-edl-images.sh write-images --img-dir $images_dir"
+	case $device in
+		dongle)
+			headline "To write it, with the dongle in EDL mode"
+			echo "This replaces the system on the dongle, and everything that is stored on it."
+			echo
+			echo "  scripts/write-edl-images.sh write-images --img-dir $images_dir"
+			;;
+		tissot)
+			headline "Where it goes on the Mi A1"
+			echo "write-edl-images.sh cannot write to the Mi A1 yet. X is the active slot:"
+			echo
+			echo "  boot_X    ${bootloader_names[0]}"
+			echo "  system_X  boot.img"
+			echo "  userdata  debian-rootfs.img"
+			echo
+			echo "Only one filesystem may hold an extlinux.conf, or lk2nd may start the wrong one."
+			echo "Never write to persist, modemst1, modemst2, fsg, fsc, sec or modem_X."
+			;;
+	esac
 }
 
 
@@ -859,6 +1064,9 @@ check_programs
 
 trap clean_up EXIT
 mkdir -p "$work_dir"
+
+# The UUID of boot.img's filesystem. The Mi A1's root filesystem finds /boot by it.
+boot_uuid=$(uuidgen)
 
 choose_login_keys
 prepare_host_key

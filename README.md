@@ -448,6 +448,7 @@ tree named there, and the kernel starts Debian from the `rootfs` partition.
 ```
 msm8916-debian
 ├── dongle.conf.example            settings, to copy to dongle.conf
+├── tissot.conf.example            the same for the Mi A1 (--device tissot)
 ├── debian
 │   ├── packages-list              packages to install
 │   └── rootfs/                    files copied to / as they are

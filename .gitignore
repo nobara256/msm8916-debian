@@ -1,7 +1,8 @@
 # Only the workflows on GitHub build in here
 /out/
 
-# Secrets: the Wi-Fi password, the dongle's SSH host key, and images that hold both
+# Secrets: the Wi-Fi password, the boards' SSH host keys, and images that hold them
 /dongle.conf
+/tissot.conf
 ssh_host_*
 *.img

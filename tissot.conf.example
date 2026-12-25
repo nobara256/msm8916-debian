@@ -1,0 +1,86 @@
+# Settings for the Xiaomi Mi A1 (tissot). They go into the images that
+# prepare-edl-images.sh makes.
+#
+#   1. Copy this file:     cp tissot.conf.example tissot.conf
+#   2. Edit the copy:      nano tissot.conf
+#   3. Make the images:    scripts/prepare-edl-images.sh --device tissot
+#
+# Git ignores your copy, so it is never published. It may hold a Wi-Fi password.
+#
+# Write values between single quotes, without spaces around the "=". To leave a
+# setting out, keep it empty: ''. If a value itself contains a single quote, write
+# that quote as '\''
+
+
+# ------------------------------------------------------------------------------
+# Wi-Fi
+#
+# The Mi A1 works without it: over USB it has a network (link-local addresses)
+# and a serial console. Leave WIFI_NAME empty for that, and keep RADIOS_OFF on
+# while no antennas are connected.
+# ------------------------------------------------------------------------------
+
+# 'yes': the modem and the Wi-Fi/Bluetooth chip never start. Then all Wi-Fi
+# settings below must be empty.
+RADIOS_OFF='yes'
+
+WIFI_NAME=''
+
+# 8 to 63 characters. Empty means an open network without a password.
+WIFI_PASSWORD=''
+
+# Your country's two-letter code, such as 'IN', 'DE' or 'US'. It sets which Wi-Fi
+# channels may be used. Empty: the board uses settings that are safe everywhere.
+WIFI_COUNTRY=''
+
+
+# ------------------------------------------------------------------------------
+# IP address
+#
+# Empty: the router gives the board an address (DHCP). That always works.
+#
+# A fixed address must belong to your router's network, and must be outside the
+# range it gives out by itself. The router's settings page shows that range.
+# ------------------------------------------------------------------------------
+
+# With the size of the network at the end, which is /24 for nearly every home
+# router: '192.168.1.50/24'
+STATIC_IP=''
+
+# The router's address, such as '192.168.1.1'. Needed with STATIC_IP.
+GATEWAY=''
+
+# Empty: use the router.
+DNS_SERVER=''
+
+
+# ------------------------------------------------------------------------------
+# System
+# ------------------------------------------------------------------------------
+
+# The name in the prompt (debian@tissot) and on the network
+DONGLE_HOSTNAME='tissot'
+
+# Such as 'Asia/Kolkata' or 'Europe/Berlin'. "timedatectl list-timezones" shows all.
+TIMEZONE='Etc/UTC'
+
+# The board's SSH identity, which your computer remembers. Empty: every build
+# makes a new one, and your computer warns you after flashing it. To avoid that,
+# keep the key file of one build, and write its path here.
+SSH_HOST_KEY=''
+
+# More options for the kernel, separated by spaces. The ones it needs to boot are
+# always there.
+EXTRA_KERNEL_CMDLINE=''
+
+
+# ------------------------------------------------------------------------------
+# What to build from
+# ------------------------------------------------------------------------------
+
+# Paths of the tarballs from the kernel and debian-rootfs workflows, and of the
+# unpacked download of the lk2nd-bootloader workflow.
+# Empty: use the latest successful builds. The script asks before downloading.
+KERNEL_TARBALL=''
+ROOTFS_TARBALL=''
+BOOTLOADER_DIR=''
