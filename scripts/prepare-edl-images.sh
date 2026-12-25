@@ -184,7 +184,9 @@ case $device in
 		#   console=, earlycon        kernel messages on the UART pads. The device tree
 		#                             names no serial port for early messages, so
 		#                             earlycon gets the address.
-		required_kernel_cmdline="earlycon=msm_serial_dm,0x78af000 console=ttyMSM0,115200 root=PARTLABEL=userdata rw rootwait"
+		#   systemd.show_status=false no systemd status lines on the UART: they slow
+		#                             the start down, and nobody logs in there
+		required_kernel_cmdline="earlycon=msm_serial_dm,0x78af000 console=ttyMSM0,115200 systemd.show_status=false root=PARTLABEL=userdata rw rootwait"
 		;;
 	*)
 		echo "ERROR: unknown --device: '$device', must be dongle or tissot" >&2
