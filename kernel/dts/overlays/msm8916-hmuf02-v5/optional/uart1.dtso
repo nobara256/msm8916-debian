@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Optional overlay for msm8916-hmuf02-v5.dts: turns on the second serial port,
+ * UART1, as /dev/ttyMSM1. The console stays on UART2, /dev/ttyMSM0.
+ *
+ *   GPIO 0   TX, out of the dongle
+ *   GPIO 1   RX, into the dongle
+ *
+ * Only these two pins: no flow control (RTS, CTS), so GPIO 2 and 3 stay free. The
+ * levels are 1.8 V. A 3.3 V or 5 V adapter can damage the chip.
+ *
+ * It is not merged into the device tree. To use it, name it in extlinux.conf:
+ * see "Turn on the second serial port" in README.md.
+ */
+
+/dts-v1/;
+/plugin/;
+
+/*
+ * The serial driver numbers its ports by these names. Without one, UART1 could take
+ * number 0, which belongs to the console.
+ */
+&{/aliases} {
+	serial1 = "/soc@0/serial@78af000";
+};
+
+/* The pin settings are the ones that the kernel's msm8916.dtsi has for UART1. */
+&blsp_uart1 {
+	pinctrl-0 = <&blsp_uart1_console_default>;
+	pinctrl-1 = <&blsp_uart1_console_sleep>;
+	pinctrl-names = "default", "sleep";
+	status = "okay";
+};

@@ -304,6 +304,31 @@ This needs lk1st 23.1, and a kernel build that has the file `/boot/dtbs/qcom/msm
 
 To turn it off again, remove that line and restart.
 
+### Turn on the second serial port
+
+UART1 is off by default. The overlay `uart1` turns it on as `/dev/ttyMSM1`, on two pins: **GPIO 0 is TX** (out of the
+dongle) and **GPIO 1 is RX**. There is no flow control. The console stays on `/dev/ttyMSM0`.
+
+> [!WARNING]
+> The pins work at 1.8 V. Use a 1.8 V adapter: 3.3 V or 5 V can damage the chip. Where GPIO 0 and 1 can be reached on
+> the circuit board has not been checked yet.
+
+Tested on a dongle: lk1st loads the overlay, and `/dev/ttyMSM1` appears with both pins. Sending data has not been
+tested yet. Open the port with `picocom -b 115200 /dev/ttyMSM1`; the user `debian` may use it without `sudo`.
+
+Kernel builds have the file `/boot/dtbs/qcom/msm8916-hmuf02-v5-uart1-<version>.dtbo`. Add it with an `fdtoverlays` line,
+as in [Turn on the 4G modem](#turn-on-the-4g-modem). To use both overlays, put both paths on one line, separated by a
+space.
+
+To build the overlay on the dongle itself, without a new kernel:
+
+```bash
+sudo apt install device-tree-compiler
+dtc -@ -I dts -O dtb -o uart1.dtbo kernel/dts/overlays/msm8916-hmuf02-v5/optional/uart1.dtso
+fdtoverlay -i /boot/dtbs/qcom/msm8916-hmuf02-v5-<version>.dtb -o /tmp/test.dtb uart1.dtbo   # checks that it fits
+sudo cp uart1.dtbo /boot/dtbs/qcom/msm8916-hmuf02-v5-uart1-<version>.dtbo
+```
+
 ## If something goes wrong
 
 | Problem | What to do |
