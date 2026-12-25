@@ -25,10 +25,11 @@
 #
 # The two images:
 #
-#   lk2nd-msm8953-<version>.img           Starts the kernel named in
+#   lk2nd-msm8953-<version>-nobara.img    Starts the kernel named in
 #                                         /extlinux/extlinux.conf. This is the one
 #                                         to use once the system is installed.
-#   lk2nd-msm8953-<version>-fastboot.img  Always stops in fastboot, and never
+#   lk2nd-msm8953-<version>-nobara-fastboot.img
+#                                         Always stops in fastboot, and never
 #                                         tries to start anything. For a board
 #                                         that has no /boot partition yet.
 #
@@ -123,11 +124,14 @@ fastboot_build_dir=$output_dir/fastboot/build/out
 # What lk2nd's own build creates
 built_image_name=build-$lk2nd_target/lk2nd.img
 
-# The names that lk2nd shows as its version, and the files to flash.
+# The names that lk2nd shows as its version: they have the build number, so
+# that "fastboot getvar version-bootloader" tells two builds apart.
 version_name=$LK2ND_VERSION-nobara-$BUILD_NUMBER
 fastboot_version_name=$version_name-fastboot
-normal_image=$results_dir/lk2nd-msm8953-$version_name.img
-fastboot_image=$results_dir/lk2nd-msm8953-$fastboot_version_name.img
+
+# The files to flash. Their names leave the build number out.
+normal_image=$results_dir/lk2nd-msm8953-$LK2ND_VERSION-nobara.img
+fastboot_image=$results_dir/lk2nd-msm8953-$LK2ND_VERSION-nobara-fastboot.img
 
 # What lk2nd prints when it was built to stop in fastboot
 fastboot_message="Fastboot mode was forced with compile-time flag."

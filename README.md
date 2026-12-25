@@ -399,8 +399,8 @@ two images:
 
 | File | What it does |
 |---|---|
-| `lk2nd-msm8953-<version>.img` | starts the kernel from `/extlinux/extlinux.conf` |
-| `lk2nd-msm8953-<version>-fastboot.img` | always stops in its fastboot mode, and changes nothing |
+| `lk2nd-msm8953-23.1-nobara.img` | starts the kernel from `/extlinux/extlinux.conf` |
+| `lk2nd-msm8953-23.1-nobara-fastboot.img` | always stops in its fastboot mode, and changes nothing |
 
 **Good to know**
 
