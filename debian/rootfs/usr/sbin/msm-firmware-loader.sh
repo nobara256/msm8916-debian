@@ -17,8 +17,8 @@
 # venus but that still allows for WiFi and modem to work)
 #
 # From postmarketOS; the steps after "Set the new custom firmware path" were
-# added for this dongle by the OpenStick image, and ab_get_slot was changed
-# for the Xiaomi Mi A1.
+# added for this dongle by the OpenStick image; ab_get_slot and blockdev --setro
+# were added for our boards.
 #
 # msm-firmware-loader.service runs it once per boot, as root. Step by step:
 #   1. Mount a tmpfs (a filesystem in RAM) on $BASEDIR, with two directories:
@@ -112,6 +112,13 @@ do
 	if [ -z "${FW_PARTITIONS##*"$PARTNAME"*}" ] && [ -n "$PARTNAME" ]
 	then
 		mkdir "$BASEDIR/mnt/$PARTNAME"
+
+		# Added for our boards: make the partition read-only in the kernel
+		# first. "mount -o ro" alone still lets ext4 replay an unfinished
+		# journal, which writes. These partitions hold the board's calibration
+		# and firmware, and nothing here may change them. With an unfinished
+		# journal the mount then fails, and the partition stays as it is.
+		blockdev --setro "/dev/$DEVNAME"
 		mount -o ro,nodev,noexec,nosuid \
 			"/dev/$DEVNAME" "$BASEDIR/mnt/$PARTNAME"
 	fi

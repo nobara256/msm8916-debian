@@ -10,7 +10,7 @@
 # directory creates a part of the device, writing to a file sets a property, and writing the name of
 # the USB controller to the file UDC switches the device on.
 #
-# The IDs and MAC addresses are the same as on the OpenStick Debian image.
+# The IDs and the dongle's MAC addresses are the same as on the OpenStick Debian image.
 
 set -eu		# stop at the first error, and treat unset variables as errors
 
@@ -37,6 +37,16 @@ product_name() (
 	esac
 	echo "$board (${NAME%% *} ${VERSION_ID:-})"	# ${NAME%% *}: only the first word
 )
+
+# Print the two MAC addresses of the USB network card, the board's side and then the computer's.
+# Fixed, so the computer sees the same network card every time. Each board type has its own
+# pair, so a dongle and a Mi A1 can be plugged into one computer at the same time.
+mac_addresses() {
+	case $(compatible | head -n1) in
+		xiaomi,tissot) echo 02:00:00:00:01:01 02:00:00:00:01:02 ;;
+		*) echo 02:00:00:00:00:01 02:00:00:00:00:02 ;;
+	esac
+}
 
 # Print the chip's name, such as "MSM8916", from the last entry of the compatible list,
 # "qcom,msm8916". The computer shows it as the serial number.
@@ -74,10 +84,11 @@ start() {
 	product_name > strings/0x409/product
 	chip_name > strings/0x409/serialnumber
 
-	# The two functions. Fixed MAC addresses, so the computer sees the same network card every time.
+	# The two functions
+	set -- $(mac_addresses)
 	mkdir functions/ncm.usb0
-	echo 02:00:00:00:00:01 > functions/ncm.usb0/dev_addr	# the board's side
-	echo 02:00:00:00:00:02 > functions/ncm.usb0/host_addr	# the computer's side
+	echo "$1" > functions/ncm.usb0/dev_addr		# the board's side
+	echo "$2" > functions/ncm.usb0/host_addr	# the computer's side
 	mkdir functions/acm.usb0
 
 	# One configuration that contains both functions
