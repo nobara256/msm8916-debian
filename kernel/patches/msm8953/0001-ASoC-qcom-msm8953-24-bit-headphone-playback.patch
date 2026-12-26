@@ -17,9 +17,12 @@ Three places limit the headphones of the Mi A1 to 16 bits:
   It also sets the mode of playback and capture together, although they can now
   differ. Set only the one that starts.
 
-Programs can still play 16 bits: the DSP converts them.
+The link to the codec always uses 24 bits. Programs can still play 16 bits: the
+DSP converts them.
 
-Status: not tested on hardware yet.
+Status: S32_LE playback runs at the right speed on a Mi A1. A first version left
+the link at 16 bits for S16_LE playback, which then stalled. The fix for that
+(snd_mask_none) is not tested on hardware yet.
 ---
 diff --git a/sound/soc/codecs/msm8916-wcd-digital.c b/sound/soc/codecs/msm8916-wcd-digital.c
 index e14c94a..1062dcb 100644
@@ -119,7 +122,7 @@ index 1c6c27a..6ad0353 100644
  	if (ret)
  		dev_err(card->dev, "Failed to enable LPAIF bit clk: %d\n", ret);
  	return ret;
-@@ -288,10 +297,14 @@ static int msm8916_qdsp6_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+@@ -288,10 +297,16 @@ static int msm8916_qdsp6_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
  	struct snd_interval *channels = hw_param_interval(params,
  					SNDRV_PCM_HW_PARAM_CHANNELS);
  	struct snd_mask *fmt = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
@@ -128,6 +131,8 @@ index 1c6c27a..6ad0353 100644
  	rate->min = rate->max = 48000;
  	channels->min = channels->max = 2;
 -	snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
++	/* Setting a format only adds it: drop the one of the front end first */
++	snd_mask_none(fmt);
 +	if (qdsp6_is_24bit(data, snd_soc_rtd_to_cpu(rtd, 0)))
 +		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S24_LE);
 +	else
