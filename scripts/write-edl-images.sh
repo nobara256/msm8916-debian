@@ -452,11 +452,7 @@ check_images() {
 		die "boot.img is not for $device_name: its device tree is not for $images_soc. Make new images with prepare-edl-images.sh --device $device"
 	fi
 
-	# Older images for the Mi A1 lack an option without which its RAM gets very slow.
 	new_options=$(sed -n 's/^ *append //p' <<< "$boot_config" | tr -cd '[:print:]')
-	if [ "$device" = tissot ] && [[ " $new_options " != *' clk_ignore_unused '* ]]; then
-		die "boot.img starts the kernel without clk_ignore_unused, so RAM may get very slow. Make new images with prepare-edl-images.sh --device tissot"
-	fi
 	new_host_name=$(debugfs -R 'cat /etc/hostname' "$img_dir/debian-rootfs.img" 2> /dev/null | clean_text)
 }
 
@@ -523,6 +519,11 @@ plan_tissot() {
 	if grep --quiet --text --fixed-strings 'Fastboot mode was forced' "$lk2nd"; then
 		die "$(basename "${found[0]}") is the lk2nd build that only enters fastboot. It would not start Debian"
 	fi
+
+	# Our device tree has the display off, so lk2nd must stop the splash of the
+	# phone's bootloader. Otherwise RAM gets about 30 times slower.
+	grep --quiet --text --fixed-strings 'Continuous splash stopped' "$lk2nd" ||
+		die "$(basename "${found[0]}") does not switch off the splash, so RAM may get very slow. Use a newer lk2nd build, with stop_splash on"
 	echo "Bootloader:  $(basename "${found[0]}")"
 
 	# The bootloader comes last: if the writing stops before it, the lk2nd that is
