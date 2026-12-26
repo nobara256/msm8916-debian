@@ -141,6 +141,7 @@ required_files=(
 	/usr/share/alsa/ucm2/ucm.conf
 	/usr/share/alsa/ucm2/conf.d/xiaomi-tissot/HiFi.conf  # headphones of the Mi A1
 	/etc/wireplumber/wireplumber.conf.d/51-tissot-sound.conf
+	/etc/wireplumber/wireplumber.conf.d/52-bluetooth-receiver.conf
 
 	# Console and tools
 	/usr/sbin/agetty
@@ -368,8 +369,10 @@ create_user() {
 	local sudoers_file=$rootfs_dir/etc/sudoers.d/$DONGLE_USER
 	local group
 
-	# Not every group exists in every selection of packages.
-	for group in audio bluetooth netdev dialout; do
+	# Not every group exists in every selection of packages. The group pipewire
+	# may use realtime priority: otherwise PipeWire gets it only from a user who is
+	# logged in at a screen.
+	for group in audio bluetooth netdev dialout pipewire; do
 		if in_rootfs getent group "$group" > /dev/null; then
 			user_groups+=",$group"
 		fi
