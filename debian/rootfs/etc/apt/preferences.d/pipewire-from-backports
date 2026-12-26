@@ -1,0 +1,6 @@
+Explanation: PipeWire 1.4 of Debian 13 cannot keep the buffer for received
+Explanation: Bluetooth sound at a fixed size, which causes dropouts. Take PipeWire,
+Explanation: and nothing else, from trixie-backports, which has 1.6.
+Package: src:pipewire
+Pin: release n=trixie-backports
+Pin-Priority: 500

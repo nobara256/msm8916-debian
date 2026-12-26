@@ -51,6 +51,7 @@ repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 # Our own files for the root filesystem
 package_list=$repo_dir/debian/packages-list
 device_files_dir=$repo_dir/debian/rootfs        # copied to / as they are
+backports_rule=$device_files_dir/etc/apt/preferences.d/pipewire-from-backports
 
 # Everything we create goes here, outside of the repository. The workflow sets
 # OUTPUT_DIR to another place.
@@ -142,6 +143,7 @@ required_files=(
 	/usr/share/alsa/ucm2/conf.d/xiaomi-tissot/HiFi.conf  # headphones of the Mi A1
 	/etc/wireplumber/wireplumber.conf.d/51-tissot-sound.conf
 	/etc/wireplumber/wireplumber.conf.d/52-bluetooth-receiver.conf
+	/etc/apt/preferences.d/pipewire-from-backports
 
 	# Console and tools
 	/usr/sbin/agetty
@@ -291,12 +293,22 @@ install_debian() {
 		"deb $debian_mirror/debian-security $DEBIAN_RELEASE-security $debian_components"
 	)
 
+	# Newer versions of some packages. apt only takes those that a file in
+	# preferences.d allows, so it must know that file before it installs anything.
+	# Later releases of Debian have a new enough PipeWire themselves.
+	local backports_options=()
+	if [ "$DEBIAN_RELEASE" = trixie ]; then
+		package_sources+=("deb $debian_mirror/debian trixie-backports $debian_components")
+		backports_options+=(--setup-hook="install -D -m 644 '$backports_rule' \"\$1/etc/apt/preferences.d/$(basename "$backports_rule")\"")
+	fi
+
 	mmdebstrap \
 		--mode=root \
 		--variant=minbase \
 		--format=directory \
 		"${apt_options[@]}" \
 		"${dpkg_options[@]}" \
+		"${backports_options[@]}" \
 		--include="$packages" \
 		"$DEBIAN_RELEASE" \
 		"$rootfs_dir" \
@@ -507,6 +519,7 @@ verify() {
 
 	check_required_files
 	check_unwanted_packages
+	check_pipewire_version
 	check_units
 	check_first_boot
 	check_user
@@ -544,6 +557,17 @@ check_unwanted_packages() {
 			problem "unwanted package: $package"
 		fi
 	done
+}
+
+# Older versions ignore bluez5.decode-buffer.latency in
+# 52-bluetooth-receiver.conf, without a message.
+check_pipewire_version() {
+	local version
+
+	version=$(in_rootfs dpkg-query --show --showformat='${Version}' libspa-0.2-bluetooth)
+	if ! in_rootfs dpkg --compare-versions "$version" ge 1.6; then
+		problem "PipeWire $version is too old for our Bluetooth buffer, it must be 1.6 or newer"
+	fi
 }
 
 check_units() {
