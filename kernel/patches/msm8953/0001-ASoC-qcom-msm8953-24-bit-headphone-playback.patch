@@ -1,0 +1,180 @@
+From: nobara256 <37484578+nobara256@users.noreply.github.com>
+Subject: [PATCH] ASoC: qcom: 24-bit playback through the internal codec of MSM8953
+
+Three places limit the headphones of the Mi A1 to 16 bits:
+
+- q6asm-dai offers S24_LE, but the DSP expects 24-bit samples in the upper bits
+  of each 32-bit word, and ALSA puts them into the lower ones: 48 dB too quiet.
+  Offer S32_LE for playback instead, and tell the DSP that it has 24 bits.
+  Upstream commit f29b683543cc changes to a newer format of the DSP command.
+  Xiaomi's kernel for this chip does not use that one, so we keep the old one.
+
+- apq8016_sbc fixes the link to the codec at 16 bits. On MSM8953, use S24_LE and
+  a bit clock of 3.072 MHz (48 kHz, 2 slots of 32 bits) for playback, as Xiaomi's
+  kernel does in its 24-bit mode. The microphones and the other links keep 16.
+
+- msm8916-wcd-digital has the mode for 32-bit slots, but does not accept S24_LE.
+  It also sets the mode of playback and capture together, although they can now
+  differ. Set only the one that starts.
+
+Programs can still play 16 bits: the DSP converts them.
+
+Status: not tested on hardware yet.
+---
+diff --git a/sound/soc/codecs/msm8916-wcd-digital.c b/sound/soc/codecs/msm8916-wcd-digital.c
+index e14c94a..1062dcb 100644
+--- a/sound/soc/codecs/msm8916-wcd-digital.c
++++ b/sound/soc/codecs/msm8916-wcd-digital.c
+@@ -185,6 +185,7 @@
+ 				   SNDRV_PCM_RATE_32000 | \
+ 				   SNDRV_PCM_RATE_48000)
+ #define MSM8916_WCD_DIGITAL_FORMATS (SNDRV_PCM_FMTBIT_S16_LE |\
++				     SNDRV_PCM_FMTBIT_S24_LE |\
+ 				     SNDRV_PCM_FMTBIT_S32_LE)
+ 
+ /* Codec supports 2 IIR filters */
+@@ -861,6 +862,8 @@ static int msm8916_wcd_digital_hw_params(struct snd_pcm_substream *substream,
+ {
+ 	u8 tx_fs_rate;
+ 	u8 rx_fs_rate;
++	u8 tx_mode;
++	u8 rx_mode;
+ 
+ 	switch (params_rate(params)) {
+ 	case 8000:
+@@ -900,27 +903,27 @@ static int msm8916_wcd_digital_hw_params(struct snd_pcm_substream *substream,
+ 
+ 	switch (params_format(params)) {
+ 	case SNDRV_PCM_FORMAT_S16_LE:
+-		snd_soc_component_update_bits(dai->component, LPASS_CDC_CLK_TX_I2S_CTL,
+-				    TX_I2S_CTL_TX_I2S_MODE_MASK,
+-				    TX_I2S_CTL_TX_I2S_MODE_16);
+-		snd_soc_component_update_bits(dai->component, LPASS_CDC_CLK_RX_I2S_CTL,
+-				    RX_I2S_CTL_RX_I2S_MODE_MASK,
+-				    RX_I2S_CTL_RX_I2S_MODE_16);
++		tx_mode = TX_I2S_CTL_TX_I2S_MODE_16;
++		rx_mode = RX_I2S_CTL_RX_I2S_MODE_16;
+ 		break;
+-
++	case SNDRV_PCM_FORMAT_S24_LE:
+ 	case SNDRV_PCM_FORMAT_S32_LE:
+-		snd_soc_component_update_bits(dai->component, LPASS_CDC_CLK_TX_I2S_CTL,
+-				    TX_I2S_CTL_TX_I2S_MODE_MASK,
+-				    TX_I2S_CTL_TX_I2S_MODE_32);
+-		snd_soc_component_update_bits(dai->component, LPASS_CDC_CLK_RX_I2S_CTL,
+-				    RX_I2S_CTL_RX_I2S_MODE_MASK,
+-				    RX_I2S_CTL_RX_I2S_MODE_32);
++		tx_mode = TX_I2S_CTL_TX_I2S_MODE_32;
++		rx_mode = RX_I2S_CTL_RX_I2S_MODE_32;
+ 		break;
+ 	default:
+ 		dev_err(dai->dev, "%s: wrong format selected\n", __func__);
+ 		return -EINVAL;
+ 	}
+ 
++	/* Playback and capture may use different formats at the same time */
++	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
++		snd_soc_component_update_bits(dai->component, LPASS_CDC_CLK_TX_I2S_CTL,
++				    TX_I2S_CTL_TX_I2S_MODE_MASK, tx_mode);
++	else
++		snd_soc_component_update_bits(dai->component, LPASS_CDC_CLK_RX_I2S_CTL,
++				    RX_I2S_CTL_RX_I2S_MODE_MASK, rx_mode);
++
+ 	return 0;
+ }
+ 
+diff --git a/sound/soc/qcom/apq8016_sbc.c b/sound/soc/qcom/apq8016_sbc.c
+index 1c6c27a..6ad0353 100644
+--- a/sound/soc/qcom/apq8016_sbc.c
++++ b/sound/soc/qcom/apq8016_sbc.c
+@@ -46,6 +46,7 @@ struct apq8016_sbc_data {
+ #define SPKR_CTL_TLMM_WS_EN_SEL_SEC	BIT(18)
+ #define DEFAULT_MCLK_RATE		9600000
+ #define MI2S_BCLK_RATE			1536000
++#define MI2S_BCLK_RATE_24BIT		3072000	/* 48 kHz, 2 slots of 32 bits */
+ 
+ static struct snd_soc_jack_pin apq8016_sbc_jack_pins[] = {
+ 	{
+@@ -215,6 +216,12 @@ static int qdsp6_get_bit_clk_id(struct apq8016_sbc_data *data, int mi2s_id)
+ 	return LPAIF_BIT_CLK;
+ }
+ 
++/* On MSM8953, playback to the internal codec uses 24 bits in 32-bit slots */
++static bool qdsp6_is_24bit(struct apq8016_sbc_data *data, struct snd_soc_dai *cpu_dai)
++{
++	return data->use_ibit_clk && cpu_dai->id == PRIMARY_MI2S_RX;
++}
++
+ static int msm8916_qdsp6_dai_init(struct snd_soc_pcm_runtime *rtd)
+ {
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+@@ -249,7 +256,9 @@ static int msm8916_qdsp6_startup(struct snd_pcm_substream *substream)
+ 		snd_soc_dai_set_fmt(codec_dai, SND_SOC_DAIFMT_BC_FC | SND_SOC_DAIFMT_I2S);
+ 	}
+ 
+-	ret = snd_soc_dai_set_sysclk(cpu_dai, qdsp6_get_bit_clk_id(data, mi2s), MI2S_BCLK_RATE, 0);
++	ret = snd_soc_dai_set_sysclk(cpu_dai, qdsp6_get_bit_clk_id(data, mi2s),
++				     qdsp6_is_24bit(data, cpu_dai) ?
++				     MI2S_BCLK_RATE_24BIT : MI2S_BCLK_RATE, 0);
+ 	if (ret)
+ 		dev_err(card->dev, "Failed to enable LPAIF bit clk: %d\n", ret);
+ 	return ret;
+@@ -288,10 +297,14 @@ static int msm8916_qdsp6_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 	struct snd_interval *channels = hw_param_interval(params,
+ 					SNDRV_PCM_HW_PARAM_CHANNELS);
+ 	struct snd_mask *fmt = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
++	struct apq8016_sbc_data *data = snd_soc_card_get_drvdata(rtd->card);
+ 
+ 	rate->min = rate->max = 48000;
+ 	channels->min = channels->max = 2;
+-	snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
++	if (qdsp6_is_24bit(data, snd_soc_rtd_to_cpu(rtd, 0)))
++		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S24_LE);
++	else
++		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
+ 
+ 	return 0;
+ }
+diff --git a/sound/soc/qcom/qdsp6/q6asm-dai.c b/sound/soc/qcom/qdsp6/q6asm-dai.c
+index 2866fcf..8671c32 100644
+--- a/sound/soc/qcom/qdsp6/q6asm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6asm-dai.c
+@@ -113,7 +113,7 @@ static const struct snd_pcm_hardware q6asm_dai_hardware_playback = {
+ 				SNDRV_PCM_INFO_INTERLEAVED |
+ 				SNDRV_PCM_INFO_PAUSE | SNDRV_PCM_INFO_RESUME),
+ 	.formats =              (SNDRV_PCM_FMTBIT_S16_LE |
+-				SNDRV_PCM_FMTBIT_S24_LE),
++				SNDRV_PCM_FMTBIT_S32_LE),
+ 	.rates =                SNDRV_PCM_RATE_8000_192000,
+ 	.rate_min =             8000,
+ 	.rate_max =             192000,
+@@ -139,7 +139,7 @@ static const struct snd_pcm_hardware q6asm_dai_hardware_playback = {
+ 				  SNDRV_PCM_RATE_176400 |		\
+ 				  SNDRV_PCM_RATE_192000),		\
+ 			.formats = (SNDRV_PCM_FMTBIT_S16_LE |		\
+-					SNDRV_PCM_FMTBIT_S24_LE),	\
++					SNDRV_PCM_FMTBIT_S32_LE),	\
+ 			.channels_min = 1,				\
+ 			.channels_max = 8,				\
+ 			.rate_min =     8000,				\
+@@ -424,6 +424,9 @@ static int q6asm_dai_open(struct snd_soc_component *component,
+ 			dev_err(dev, "constraint for buffer bytes min max ret = %d\n",
+ 				ret);
+ 		}
++
++		/* S32_LE carries 24 significant bits */
++		snd_pcm_hw_constraint_msbits(runtime, 0, 32, 24);
+ 	}
+ 
+ 	ret = snd_pcm_hw_constraint_step(runtime, 0,
+@@ -511,6 +514,10 @@ static int q6asm_dai_hw_params(struct snd_soc_component *component,
+ 	case SNDRV_PCM_FORMAT_S24_LE:
+ 		prtd->bits_per_sample = 24;
+ 		break;
++	case SNDRV_PCM_FORMAT_S32_LE:
++		/* The DSP reads the upper 24 bits of each 32-bit word */
++		prtd->bits_per_sample = 24;
++		break;
+ 	}
+ 
+ 	return 0;
