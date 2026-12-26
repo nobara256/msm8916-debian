@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Overlay for msm8953-xiaomi-tissot-nobara.dts: charging limits for another
+ * battery than the phone's own.
+ *
+ * The kernel's device tree describes the battery of the Mi A1, which is charged
+ * to 4.40 V. The charger driver sets that at every start and switches charging
+ * on. Common 18650 and 21700 cells allow only 4.20 V, so 4.40 V would overcharge
+ * them. These limits are for one Samsung INR21700-50S cell (5000 mAh):
+ *
+ *   4.10 V   below its 4.20 V, so it ages more slowly. The charger has this step.
+ *   500 mA   a gentle 0.1 C, and what a computer's USB port gives.
+ *
+ * The limit works only while Linux runs. Before that, the charger uses what the
+ * boot firmware or its own defaults set, which is not known. So also use a
+ * protection board and a fuse at the cell.
+ */
+
+/dts-v1/;
+/plugin/;
+
+&battery {
+	charge-full-design-microamp-hours = <5000000>;
+	constant-charge-current-max-microamp = <500000>;
+	voltage-max-design-microvolt = <4100000>;
+};
