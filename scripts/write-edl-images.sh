@@ -414,6 +414,7 @@ plan_images() {
 	headline "The images"
 	check_images
 	echo "Debian images for the host name $new_host_name, kernel $new_kernel"
+	echo "Kernel options: $new_options"
 
 	if [ "$device" = tissot ]; then
 		plan_tissot
@@ -449,6 +450,12 @@ check_images() {
 	# The device tree's name starts with the chip's: msm8916-... or msm8953-...
 	if ! awk '$1 == "fdt" { print $2 }' <<< "$boot_config" | grep --quiet "/$images_soc-"; then
 		die "boot.img is not for $device_name: its device tree is not for $images_soc. Make new images with prepare-edl-images.sh --device $device"
+	fi
+
+	# Older images for the Mi A1 lack an option without which its RAM gets very slow.
+	new_options=$(sed -n 's/^ *append //p' <<< "$boot_config" | tr -cd '[:print:]')
+	if [ "$device" = tissot ] && [[ " $new_options " != *' clk_ignore_unused '* ]]; then
+		die "boot.img starts the kernel without clk_ignore_unused, so RAM may get very slow. Make new images with prepare-edl-images.sh --device tissot"
 	fi
 	new_host_name=$(debugfs -R 'cat /etc/hostname' "$img_dir/debian-rootfs.img" 2> /dev/null | clean_text)
 }

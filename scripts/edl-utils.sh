@@ -650,7 +650,10 @@ detect_chip() {
 		if [ "$saved_connection" = "$edl_connection" ]; then
 			dongle_info[chip_serial]=$saved_serial
 			dongle_info[signatures]=$saved_signatures
-			[[ $saved_chip_id =~ ^0x[0-9a-f]+$ ]] && dongle_info[chip_id]=$saved_chip_id
+			# Older notes do not have it.
+			if [[ $saved_chip_id =~ ^0x[0-9a-f]+$ ]]; then
+				dongle_info[chip_id]=$saved_chip_id
+			fi
 		fi
 	fi
 }

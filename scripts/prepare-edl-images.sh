@@ -141,7 +141,9 @@ case $device in
 		#   console=, earlycon      show kernel messages on the UART serial port
 		#   swiotlb=4096            a small buffer (8 MB instead of 64), to save memory
 		#   no_framebuffer=true     there is no screen
-		required_kernel_cmdline="earlycon root=PARTLABEL=rootfs console=ttyMSM0,115200 no_framebuffer=true rw rootwait swiotlb=4096"
+		#   systemd.show_status=false   no systemd status lines on the UART: early in
+		#                           the boot they say the same as its log lines there
+		required_kernel_cmdline="earlycon root=PARTLABEL=rootfs console=ttyMSM0,115200 systemd.show_status=false no_framebuffer=true rw rootwait swiotlb=4096"
 		;;
 	tissot)
 		device_name="the Mi A1"
@@ -184,8 +186,9 @@ case $device in
 		#   console=, earlycon        kernel messages on the UART pads. The device tree
 		#                             names no serial port for early messages, so
 		#                             earlycon gets the address.
-		#   systemd.show_status=false no systemd status lines on the UART: they slow
-		#                             the start down, and nobody logs in there
+		#   systemd.show_status=false no systemd status lines on the UART: early in
+		#                             the boot they say the same as its log lines
+		#                             there, and they slow the start down
 		#   clk_ignore_unused         keep the clocks nobody uses on: after the kernel
 		#                             switched them off, RAM was 30 times slower in
 		#                             1 of 3 starts. Needs the kernel patch
@@ -960,6 +963,34 @@ check_boot_image() {
 	if ! look_into "$image" 'cat /extlinux/extlinux.conf' | grep -q '^label '; then
 		problem "extlinux.conf has no label, which new bootloaders refuse"
 	fi
+	check_kernel_options "$(look_into "$image" 'cat /extlinux/extlinux.conf' | sed -n 's/^ *append //p')"
+}
+
+# Are all the options there that the board needs, and does EXTRA_KERNEL_CMDLINE not
+# repeat or contradict one? For most options, the kernel and systemd take the last.
+# Usage: check_kernel_options "OPTION OPTION ..."
+check_kernel_options() {
+	local options
+	local required
+	local option
+	local count
+
+	read -r -a options <<< "$1"
+	read -r -a required <<< "$required_kernel_cmdline"
+	for option in "${required[@]}"; do
+		if [[ " ${options[*]} " != *" $option "* ]]; then
+			problem "extlinux.conf lacks the kernel option $option"
+			continue
+		fi
+		# Several consoles are fine, but not the same one twice.
+		case $option in
+			console=* | earlycon*) count=$(printf '%s\n' "${options[@]}" | grep -cxF -- "$option") ;;
+			*)                     count=$(printf '%s\n' "${options[@]%%=*}" | grep -cxF -- "${option%%=*}") ;;
+		esac
+		if [ "$count" != 1 ]; then
+			problem "the kernel option ${option%%=*} is there $count times. Remove it from EXTRA_KERNEL_CMDLINE"
+		fi
+	done
 }
 
 check_rootfs_image() {
