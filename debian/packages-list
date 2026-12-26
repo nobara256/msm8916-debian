@@ -56,3 +56,7 @@ wireplumber
 libspa-0.2-bluetooth
 pulseaudio-utils
 rtkit
+
+# Sound card (Mi A1 headphones): PipeWire needs the profiles in alsa-ucm-conf to
+# find the headphones.
+alsa-ucm-conf

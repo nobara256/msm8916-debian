@@ -138,6 +138,8 @@ required_files=(
 	/usr/bin/wireplumber
 	/usr/lib/aarch64-linux-gnu/spa-0.2/bluez5/libspa-bluez5.so
 	/usr/share/dbus-1/system-services/org.freedesktop.RealtimeKit1.service
+	/usr/share/alsa/ucm2/ucm.conf
+	/usr/share/alsa/ucm2/conf.d/xiaomi-tissot/HiFi.conf  # headphones of the Mi A1
 
 	# Console and tools
 	/usr/sbin/agetty
