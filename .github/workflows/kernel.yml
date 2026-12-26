@@ -8,7 +8,9 @@
 # All the work is done by scripts/build-kernel.sh.
 
 name: kernel
-run-name: Kernel ${{ inputs.soc }} ${{ inputs.stable_version || inputs.kernel_ref }}
+# scripts/prepare-edl-images.sh takes the latest build whose name starts with
+# "Kernel <soc>". Test kernels get another name, so it never takes one of those.
+run-name: ${{ inputs.extra_version && 'Test kernel' || 'Kernel' }} ${{ inputs.soc }} ${{ inputs.stable_version || inputs.kernel_ref }} ${{ inputs.extra_version }}
 
 on:
   workflow_dispatch:
@@ -33,6 +35,10 @@ on:
         description: "End of the version name. Kernels with different names can be installed side by side. Empty: -<soc>-nobara"
         default: ""
         required: false
+      extra_version:
+        description: "For a test kernel: added to the end of the version name, such as -devel-0. It gets its own modules directory. Empty: a normal kernel"
+        default: ""
+        required: false
 
 permissions:
   contents: read
@@ -47,6 +53,7 @@ jobs:
       KERNEL_REF: ${{ inputs.kernel_ref }}
       STABLE_VERSION: ${{ inputs.stable_version }}
       VERSION_SUFFIX: ${{ inputs.version_suffix }}
+      EXTRA_VERSION: ${{ inputs.extra_version }}
       OUTPUT_DIR: out
     steps:
       - name: Get this repository

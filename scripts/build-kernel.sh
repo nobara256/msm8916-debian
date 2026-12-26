@@ -84,6 +84,11 @@ STABLE_VERSION=${STABLE_VERSION:-$default_stable_version}
 # different names can be installed side by side.
 VERSION_SUFFIX=${VERSION_SUFFIX:--$SOC-nobara}
 
+# For a test kernel: goes behind VERSION_SUFFIX. "-devel-0" gives
+# 7.3.10-msm8953-nobara-devel-0, with modules in a directory of its own, so the
+# normal kernel stays as it is. Empty for a normal kernel.
+EXTRA_VERSION=${EXTRA_VERSION:-}
+
 # The compiler's name starts with this: aarch64-linux-gnu-gcc
 COMPILER_PREFIX=${COMPILER_PREFIX:-aarch64-linux-gnu-}
 
@@ -825,6 +830,8 @@ write_checksums() {
 check_setting KERNEL_REF '[A-Za-z0-9][A-Za-z0-9._/-]*'
 check_setting STABLE_VERSION 'none|[0-9]+\.[0-9]+\.[1-9][0-9]*'
 check_setting VERSION_SUFFIX '-[a-z0-9][a-z0-9.-]*'
+check_setting EXTRA_VERSION '(-[a-z0-9][a-z0-9.-]*)?'
+VERSION_SUFFIX+=$EXTRA_VERSION
 
 case ${1:-} in
 	fetch)     fetch ;;

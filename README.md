@@ -531,6 +531,20 @@ The configuration stays the same within a major.minor version.
 </details>
 
 <details>
+<summary><b>Build a test kernel next to the normal one</b></summary>
+
+Run the `kernel` workflow with `extra_version`, for example:
+
+```bash
+gh workflow run kernel.yml --ref msm-tissot -f soc=msm8953 -f extra_version=-devel-0
+```
+
+Its version is then `7.3.10-msm8953-nobara-devel-0`. The kernel, the device trees and the modules all have that name, so
+they do not replace those of the normal kernel. `prepare-edl-images.sh` never picks a test kernel by itself. To use one
+in an image, set `KERNEL_TARBALL`.
+</details>
+
+<details>
 <summary><b>Move to a new kernel version, such as 7.4</b></summary>
 
 1. Copy the closest configuration to `kernel/config/linux-7.4.config`.
