@@ -186,7 +186,12 @@ case $device in
 		#                             earlycon gets the address.
 		#   systemd.show_status=false no systemd status lines on the UART: they slow
 		#                             the start down, and nobody logs in there
-		required_kernel_cmdline="earlycon=msm_serial_dm,0x78af000 console=ttyMSM0,115200 systemd.show_status=false root=PARTLABEL=userdata rw rootwait"
+		#   clk_ignore_unused         keep the clocks nobody uses on: after the kernel
+		#                             switched them off, RAM was 30 times slower in
+		#                             1 of 3 starts. Needs the kernel patch
+		#                             msm8953/0001-interconnect-*, or RAM gets slow
+		#                             a few seconds later
+		required_kernel_cmdline="earlycon=msm_serial_dm,0x78af000 console=ttyMSM0,115200 systemd.show_status=false root=PARTLABEL=userdata rw rootwait clk_ignore_unused"
 		;;
 	*)
 		echo "ERROR: unknown --device: '$device', must be dongle or tissot" >&2
