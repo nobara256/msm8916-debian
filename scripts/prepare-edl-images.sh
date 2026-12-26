@@ -367,9 +367,9 @@ check_settings() {
 	check_setting DONGLE_HOSTNAME '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?' "only a-z, 0-9 and - are allowed"
 	check_setting TIMEZONE '[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*' "must look like Asia/Kolkata"
 	check_setting EXTRA_KERNEL_CMDLINE '[ -~]+' "must be one line of normal characters"
-	check_setting RADIOS_OFF 'yes' "must be 'yes' or empty"
+	check_setting RADIOS_OFF 'yes|except-bluetooth' "must be 'yes', 'except-bluetooth' or empty"
 
-	if [ "$RADIOS_OFF" = yes ] && [ -n "$WIFI_NAME" ]; then
+	if [ -n "$RADIOS_OFF" ] && [ -n "$WIFI_NAME" ]; then
 		die "RADIOS_OFF in $config_file turns Wi-Fi off too, so WIFI_NAME must be empty"
 	fi
 
@@ -706,7 +706,7 @@ write_system_settings() {
 	if [ -n "$WIFI_COUNTRY" ]; then
 		write_wifi_country
 	fi
-	if [ "$RADIOS_OFF" = yes ]; then
+	if [ -n "$RADIOS_OFF" ]; then
 		write_radios_off
 	fi
 	if [ -n "$boot_fstab_source" ]; then
@@ -718,7 +718,23 @@ write_system_settings() {
 # Keep the modem and the Wi-Fi/Bluetooth chip from starting: for a board without
 # antennas. "install ... /bin/false" also stops loading by alias and as a
 # dependency. To turn them on again, delete the file and restart.
+#
+# With RADIOS_OFF=except-bluetooth, only the modem and Wi-Fi stay off. Bluetooth
+# needs the chip that it shares with Wi-Fi, but not the Wi-Fi driver.
 write_radios_off() {
+	if [ "$RADIOS_OFF" = except-bluetooth ]; then
+		write_rootfs_file 644 etc/modprobe.d/radios-off.conf <<-END
+			# RADIOS_OFF=except-bluetooth in the image's settings: only Bluetooth
+			# works. Delete this file and restart to use the other radios too (with
+			# antennas connected).
+			# Modem (LTE and GPS)
+			install qcom_q6v5_mss /bin/false
+			# Wi-Fi
+			install wcn36xx /bin/false
+		END
+		return
+	fi
+
 	write_rootfs_file 644 etc/modprobe.d/radios-off.conf <<-END
 		# RADIOS_OFF in the image's settings: the radios stay off. Delete this
 		# file and restart to use them (with antennas connected).
@@ -1003,7 +1019,7 @@ check_rootfs_image() {
 	if [ -n "$WIFI_NAME" ]; then
 		check_file_in "$image" /etc/NetworkManager/system-connections/wifi.nmconnection
 	fi
-	if [ "$RADIOS_OFF" = yes ]; then
+	if [ -n "$RADIOS_OFF" ]; then
 		check_file_in "$image" /etc/modprobe.d/radios-off.conf
 	fi
 	if [ -n "$boot_fstab_source" ] &&

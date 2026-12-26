@@ -17,8 +17,8 @@
 # venus but that still allows for WiFi and modem to work)
 #
 # From postmarketOS; the steps after "Set the new custom firmware path" were
-# added for this dongle by the OpenStick image; ab_get_slot and blockdev --setro
-# were added for our boards.
+# added for this dongle by the OpenStick image; ab_get_slot, blockdev --setro and
+# noload were added for our boards.
 #
 # msm-firmware-loader.service runs it once per boot, as root. Step by step:
 #   1. Mount a tmpfs (a filesystem in RAM) on $BASEDIR, with two directories:
@@ -117,10 +117,13 @@ do
 		# first. "mount -o ro" alone still lets ext4 replay an unfinished
 		# journal, which writes. These partitions hold the board's calibration
 		# and firmware, and nothing here may change them. With an unfinished
-		# journal the mount then fails, and the partition stays as it is.
+		# journal the mount then fails. "noload" makes ext4 ignore the journal:
+		# it reads the files as they are, and the partition stays unchanged.
 		blockdev --setro "/dev/$DEVNAME"
 		mount -o ro,nodev,noexec,nosuid \
-			"/dev/$DEVNAME" "$BASEDIR/mnt/$PARTNAME"
+			"/dev/$DEVNAME" "$BASEDIR/mnt/$PARTNAME" 2>/dev/null ||
+		mount -t ext4 -o ro,noload,nodev,noexec,nosuid \
+			"/dev/$DEVNAME" "$BASEDIR/mnt/$PARTNAME" || :
 	fi
 done
 

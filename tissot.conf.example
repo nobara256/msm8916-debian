@@ -20,8 +20,11 @@
 # while no antennas are connected.
 # ------------------------------------------------------------------------------
 
-# 'yes': the modem and the Wi-Fi/Bluetooth chip never start. Then all Wi-Fi
-# settings below must be empty.
+# 'yes': the modem and the Wi-Fi/Bluetooth chip never start.
+# 'except-bluetooth': only Bluetooth works, and starts at boot. It needs the
+# Wi-Fi/Bluetooth antenna.
+# Empty: all radios work. With the other two, all Wi-Fi settings below must be
+# empty.
 RADIOS_OFF='yes'
 
 WIFI_NAME=''
