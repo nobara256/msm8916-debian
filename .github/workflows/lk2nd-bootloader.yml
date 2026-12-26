@@ -22,6 +22,10 @@ on:
         description: "The commit of that release. The build stops if it is another one. Empty: do not check"
         default: e9c8b21735c13dd7ace808b1e35451638f0a0c6d
         required: false
+      stop_splash:
+        description: "Switch off the factory bootloader's splash: for a board without a display"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -35,6 +39,7 @@ jobs:
       LK2ND_VERSION: ${{ inputs.lk2nd_version }}
       LK2ND_COMMIT: ${{ inputs.lk2nd_commit }}
       BUILD_NUMBER: ${{ github.run_number }}
+      STOP_SPLASH: ${{ inputs.stop_splash && '1' || '0' }}
       OUTPUT_DIR: out
     steps:
       - name: Get this repository

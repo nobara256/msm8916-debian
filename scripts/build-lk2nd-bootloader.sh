@@ -7,7 +7,7 @@
 #
 # The steps, in the order to run them:
 #
-#   fetch       Download the source of lk2nd.
+#   fetch       Download the source of lk2nd, and apply our patches to it.
 #   compile     Build two images of lk2nd: the normal one, and one that always
 #               stops in its fastboot mode.
 #   package     Check the results and write their checksums.
@@ -72,6 +72,14 @@ BUILD_NUMBER=${BUILD_NUMBER:-1}
 # program, so this is not the compiler that builds the kernel.
 COMPILER_PREFIX=${COMPILER_PREFIX:-arm-none-eabi-}
 
+# 1: switch off the splash that the factory bootloader shows, for a board without
+# a display. Linux does not know about that splash when its device tree has no
+# display: it stays on, and makes RAM about 30 times slower once Linux switches
+# off the bus it is read through.
+# 0: leave the splash alone and use it for lk2nd's own menu, as lk2nd normally
+# does. For a board with a display.
+STOP_SPLASH=${STOP_SPLASH:-1}
+
 
 # ------------------------------------------------------------------------------
 # Sources
@@ -79,6 +87,10 @@ COMPILER_PREFIX=${COMPILER_PREFIX:-arm-none-eabi-}
 
 # msm8953-mainline/lk2nd is archived. Its README sends users here.
 lk2nd_repo=https://github.com/msm8916-mainline/lk2nd.git
+
+# Our changes to lk2nd, applied in the order of their names. They change nothing
+# until an option turns them on.
+patch_dir=$(realpath "$(dirname "$0")/../lk2nd/patches")
 
 
 # ------------------------------------------------------------------------------
@@ -136,6 +148,9 @@ fastboot_image=$results_dir/lk2nd-msm8953-$LK2ND_VERSION-nobara-fastboot.img
 
 # What lk2nd prints when it was built to stop in fastboot
 fastboot_message="Fastboot mode was forced with compile-time flag."
+
+# What lk2nd prints when it was built with STOP_SPLASH=1
+stop_splash_message="Continuous splash stopped"
 
 
 # ------------------------------------------------------------------------------
@@ -234,6 +249,7 @@ check_boot_image() {
 
 fetch() {
 	local commit
+	local patch
 
 	mkdir -p "$output_dir"
 	download_source "$lk2nd_repo" "refs/tags/$LK2ND_VERSION" "$lk2nd_dir"
@@ -242,6 +258,11 @@ fetch() {
 	if [ -n "$LK2ND_COMMIT" ] && [ "$commit" != "$LK2ND_COMMIT" ]; then
 		die "tag $LK2ND_VERSION is commit $commit, not $LK2ND_COMMIT"
 	fi
+
+	for patch in "$patch_dir"/*.patch; do
+		echo "Our change: $(basename "$patch")"
+		git -C "$lk2nd_dir" apply "$patch"
+	done
 }
 
 
@@ -276,6 +297,7 @@ build_lk2nd() {
 		TOOLCHAIN_PREFIX="$COMPILER_PREFIX" \
 		LK2ND_QCDTBS="$qcdt_dtbs" \
 		LK2ND_FORCE_FASTBOOT="$force_fastboot" \
+		LK2ND_STOP_SPLASH="$STOP_SPLASH" \
 		LK2ND_VERSION="$name" \
 		"$lk2nd_target"
 }
@@ -312,6 +334,11 @@ check_lk2nd() {
 	check_contains "$file" "$board_compatible"          # it knows the Mi A1
 	check_contains "$file" "$board_bootloader_match"    # and how to recognise it
 	check_contains "$file" "extlinux"                   # it can read our boot partition
+	if [ "$STOP_SPLASH" = 1 ]; then
+		check_contains "$file" "$stop_splash_message"
+	else
+		check_not_contains "$file" "$stop_splash_message"
+	fi
 
 	echo "lk2nd is fine: $name"
 }
@@ -321,6 +348,8 @@ add_build_information() {
 	{
 		echo "lk2nd:     $lk2nd_repo"
 		echo "           $LK2ND_VERSION ($(git -C "$lk2nd_dir" rev-parse HEAD))"
+		echo "Patches:   $(cd "$patch_dir" && echo *.patch)"
+		echo "Splash:    STOP_SPLASH=$STOP_SPLASH"
 		echo "Target:    $lk2nd_target, LK2ND_QCDTBS=\"$qcdt_dtbs\""
 		echo "Board:     $board_compatible"
 		echo "Compiler:  $("${COMPILER_PREFIX}gcc" --version | head -n 1)"
@@ -336,6 +365,7 @@ add_build_information() {
 check_setting LK2ND_VERSION '[0-9]+\.[0-9]+(\.[0-9]+)?'
 check_setting LK2ND_COMMIT '([0-9a-f]{40})?'
 check_setting BUILD_NUMBER '[0-9]+'
+check_setting STOP_SPLASH '[01]'
 
 case ${1:-} in
 	fetch)   fetch ;;

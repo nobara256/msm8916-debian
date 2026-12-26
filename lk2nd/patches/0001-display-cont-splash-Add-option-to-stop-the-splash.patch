@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: nobara256 <37484578+nobara256@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 15:00:31 +0530
+Subject: [PATCH] display: cont-splash: Add option to stop the splash
+
+The previous bootloader may show its splash even if no display is
+connected. An operating system without a display driver leaves it on.
+The display controller then keeps reading it from RAM.
+
+On a Xiaomi Mi A1 (MSM8953) without display, Linux later switches off the
+multimedia bus clock, as nothing asks for it. From then on, the CPUs read
+RAM about 30 times slower, until the next restart: in 7 of 7 starts, and in
+0 of 4 with the splash stopped first.
+
+LK2ND_STOP_SPLASH=1 stops it as soon as lk2nd finds it. lk2nd then shows
+nothing on the display itself. Off by default.
+---
+ lk2nd/display/cont-splash/cont-splash.h    |  1 +
+ lk2nd/display/cont-splash/pipe.c           | 29 ++++++++++++++++++++++
+ lk2nd/display/cont-splash/rules.mk         |  8 ++++++
+ lk2nd/display/cont-splash/target_display.c |  4 +++
+ 4 files changed, 42 insertions(+)
+
+diff --git a/lk2nd/display/cont-splash/cont-splash.h b/lk2nd/display/cont-splash/cont-splash.h
+index 0dd8800..369de2c 100644
+--- a/lk2nd/display/cont-splash/cont-splash.h
++++ b/lk2nd/display/cont-splash/cont-splash.h
+@@ -7,6 +7,7 @@ struct fbcon_config;
+ bool mdp_read_dma_config(struct fbcon_config *fb);
+ bool mdp_read_pipe_config(struct fbcon_config *fb);
+ bool mdp_setup_refresh(struct fbcon_config *fb);
++void mdp_stop_splash(void);
+ void mdp_enable_autorefresh(struct fbcon_config *fb);
+ void mdp_set_rgb565(struct fbcon_config *fb);
+ void mdp_set_xrgb8888(struct fbcon_config *fb);
+diff --git a/lk2nd/display/cont-splash/pipe.c b/lk2nd/display/cont-splash/pipe.c
+index 2fdede9..f7ec6c9 100644
+--- a/lk2nd/display/cont-splash/pipe.c
++++ b/lk2nd/display/cont-splash/pipe.c
+@@ -5,6 +5,7 @@
+ #include <bits.h>
+ #include <debug.h>
+ #include <dev/fbcon.h>
++#include <platform/timer.h>
+ #include <reg.h>
+ #include <arch/ops.h>
+ 
+@@ -207,3 +208,31 @@ void mdp_relocate(struct fbcon_config *fb, void *target)
+ 
+ 	fb->base = target;
+ }
++
++#if LK2ND_STOP_SPLASH
++extern uint32_t mdss_mdp_intf_offset(void);
++
++/*
++ * For boards without a display. The previous bootloader may show its splash
++ * anyway. If the operating system does not know about it, the display
++ * controller goes on reading it from RAM, and can block RAM for the CPUs once
++ * its bus clocks are lowered or switched off.
++ */
++void mdp_stop_splash(void)
++{
++	static const uint32_t timing_engines[] = {
++		MDP_INTF_1_TIMING_ENGINE_EN,
++		MDP_INTF_2_TIMING_ENGINE_EN,
++	};
++	uint32_t offset = mdss_mdp_intf_offset();
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(timing_engines); i++)
++		if (readl(timing_engines[i] + offset) & 1)
++			writel(0, timing_engines[i] + offset);
++
++	/* Let the current frame finish, as in mdp_dsi_video_off() */
++	mdelay(60);
++	dprintf(INFO, "Continuous splash stopped: built for a board without display\n");
++}
++#endif
+diff --git a/lk2nd/display/cont-splash/rules.mk b/lk2nd/display/cont-splash/rules.mk
+index 48ca579..7d70702 100644
+--- a/lk2nd/display/cont-splash/rules.mk
++++ b/lk2nd/display/cont-splash/rules.mk
+@@ -9,6 +9,14 @@ DEFINES += \
+ 	$(if $(filter %/mdp4.o, $(OBJS)), MDP4=1) \
+ 	$(if $(filter %/mdp5.o, $(OBJS)), MDP5=1) \
+ 
++# Stop the splash of the previous bootloader, for boards without a display
++ifeq ($(LK2ND_STOP_SPLASH), 1)
++ifeq ($(filter MDP5=1, $(DEFINES)),)
++$(error LK2ND_STOP_SPLASH supports only MDP5)
++endif
++DEFINES += LK2ND_STOP_SPLASH=1
++endif
++
+ OBJS += \
+ 	$(if $(filter MDP3=1 MDP4=1, $(DEFINES)), $(LOCAL_DIR)/dma.o) \
+ 	$(if $(filter MDP4=1 MDP5=1, $(DEFINES)), $(LOCAL_DIR)/pipe.o) \
+diff --git a/lk2nd/display/cont-splash/target_display.c b/lk2nd/display/cont-splash/target_display.c
+index 0db087c..623aa31 100644
+--- a/lk2nd/display/cont-splash/target_display.c
++++ b/lk2nd/display/cont-splash/target_display.c
+@@ -55,6 +55,10 @@ static bool mdp_setup_cont_splash(void)
+ 		dprintf(CRITICAL, "Continuous splash not detected\n");
+ 		return false;
+ 	}
++#if LK2ND_STOP_SPLASH
++	mdp_stop_splash();
++	return false;
++#endif
+ 	if (!mdp_prepare_fb(&fb) || !mdp_setup_refresh(&fb))
+ 		return false;
+ 

@@ -410,6 +410,9 @@ two images:
 - Each image must fit into 512 KiB: `fastboot flash boot` through lk2nd writes behind that, so lk2nd itself is kept. The
   build checks it.
 - From lk2nd's fastboot, `fastboot oem reboot-edl` enters EDL mode without opening anything.
+- The phone's bootloader shows a splash even without a display. Linux does not know about it, and RAM then gets about 30
+  times slower. So our lk2nd switches the splash off, with the patch in `lk2nd/patches/`, and shows nothing itself. **With a
+  display connected**, use the normal lk2nd: the project's own release, or a build with `stop_splash` turned off.
 - lk2nd 23.1 does not understand `fastboot set_active a`: it answers "unknown command".
 
 ## How it works
@@ -460,6 +463,7 @@ msm8916-debian
 │   ├── dts/overlays/<board>/      small changes to it, merged in by the build
 │   │   └── optional/              changes that you can turn on yourself
 │   └── stable/SHA256SUMS          checksums of kernel.org's stable patches
+├── lk2nd/patches                 our changes to lk2nd, for the Mi A1
 ├── scripts
 │   ├── build-kernel.sh            fetch → patch → configure → dtb → compile → package
 │   ├── build-debian-rootfs.sh     build → verify → package
