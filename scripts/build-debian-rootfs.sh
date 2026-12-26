@@ -140,6 +140,7 @@ required_files=(
 	/usr/share/dbus-1/system-services/org.freedesktop.RealtimeKit1.service
 	/usr/share/alsa/ucm2/ucm.conf
 	/usr/share/alsa/ucm2/conf.d/xiaomi-tissot/HiFi.conf  # headphones of the Mi A1
+	/etc/wireplumber/wireplumber.conf.d/51-tissot-sound.conf
 
 	# Console and tools
 	/usr/sbin/agetty
