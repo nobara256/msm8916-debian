@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Heartbeat for the Mi A1 (tissot): the white notification LED blinks twice
+ * about once a second while the kernel runs, and faster under load. The bare
+ * board has no screen, so this shows that it is alive.
+ *
+ * Merged into the board's device tree by the build. Delete this file to leave the
+ * LED off. To change it while the board runs:
+ *
+ *   echo none > /sys/class/leds/white:indicator/trigger
+ *
+ * The LED's driver (leds-aw2013) is a module: the blinking starts when udev loads
+ * it, not at the first moment of the boot.
+ */
+
+/dts-v1/;
+/plugin/;
+
+/* The board's device tree gives this LED no label, so we name it by its path. */
+&aw2013_led {
+	led@0 {
+		linux,default-trigger = "heartbeat";
+	};
+};
