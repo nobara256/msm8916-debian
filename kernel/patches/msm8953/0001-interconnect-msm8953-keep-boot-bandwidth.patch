@@ -1,0 +1,29 @@
+From: nobara256 <37484578+nobara256@users.noreply.github.com>
+Subject: [PATCH] Revert "interconnect: qcom: msm8953: enable sync callback"
+
+This reverts the msm8953-mainline commit d80ec4278a06 (2023). kernel.org's
+msm8953 interconnect driver has no sync_state callback either.
+
+With it, the interconnect core keeps every bus at the maximum only until
+the last consumer has probed (on tissot: venus, loaded by udev about 7 s after
+the start). Then each bus falls to the sum of the real votes.
+
+On tissot, started with clk_ignore_unused, RAM then fell from 4 GB/s to
+40-120 MB/s in 5 of 5 boots, and stayed there. Without the callback, 7 of 7
+boots stayed fast (2026-12-26, same device tree and options).
+
+The low votes are not the cause by themselves: some boots without
+clk_ignore_unused were fast with them. Why RAM gets stuck is not known yet.
+Until it is, keep the buses at their boot maximum, as kernel.org's driver does.
+---
+diff --git a/drivers/interconnect/qcom/msm8953.c b/drivers/interconnect/qcom/msm8953.c
+--- a/drivers/interconnect/qcom/msm8953.c
++++ b/drivers/interconnect/qcom/msm8953.c
+@@ -1314,7 +1314,6 @@ static struct platform_driver msm8953_noc_driver = {
+ 	.driver = {
+ 		.name = "qnoc-msm8953",
+ 		.of_match_table = msm8953_noc_of_match,
+-		.sync_state = icc_sync_state,
+ 	},
+ };
+ 
