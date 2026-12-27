@@ -46,6 +46,8 @@ tmux
 usbutils
 evtest
 gpiod
+# Python with a small part of its standard library. For all of it: python3
+python3-minimal
 
 # Bluetooth audio receiver
 bluez
