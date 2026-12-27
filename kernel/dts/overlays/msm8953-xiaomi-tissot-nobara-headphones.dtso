@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Headphones for the Mi A1 (tissot), for a main board with the phone's sub-board
+ * Headphones and microphones for the Mi A1 (tissot), for a main board with the phone's sub-board
  * attached: the headphone jack is there.
  *
  * msm8953-xiaomi-tissot-nobara.dts turns the sound card off, this turns it on
@@ -43,4 +43,14 @@
 	quinary-mi2s-dai-link {
 		status = "disabled";
 	};
+};
+
+/*
+ * For the microphone of a headset. When its supply (2) starts, the driver writes
+ * this setting to supply 1 by mistake, which feeds the other two microphones and
+ * does have a capacitor (qcom,micbias1-ext-cap). Without this line, a tone of
+ * about 7.8 kHz appears in all of them.
+ */
+&wcd_codec {
+	qcom,micbias2-ext-cap;
 };
