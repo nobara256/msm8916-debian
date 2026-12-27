@@ -285,7 +285,7 @@ clean_up() {
 # ------------------------------------------------------------------------------
 
 setting_names=(
-	WIFI_NAME WIFI_PASSWORD WIFI_COUNTRY
+	WIFI_NAME WIFI_PASSWORD WIFI_COUNTRY WIFI_BAND WIFI_POWERSAVE
 	STATIC_IP GATEWAY DNS_SERVER
 	DONGLE_HOSTNAME TIMEZONE SSH_HOST_KEY EXTRA_KERNEL_CMDLINE RADIOS_OFF
 	KERNEL_TARBALL ROOTFS_TARBALL BOOTLOADER_DIR
@@ -367,9 +367,11 @@ check_settings() {
 	check_setting DONGLE_HOSTNAME '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?' "only a-z, 0-9 and - are allowed"
 	check_setting TIMEZONE '[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*' "must look like Asia/Kolkata"
 	check_setting EXTRA_KERNEL_CMDLINE '[ -~]+' "must be one line of normal characters"
-	check_setting RADIOS_OFF 'yes|except-bluetooth' "must be 'yes', 'except-bluetooth' or empty"
+	check_setting RADIOS_OFF 'yes|except-bluetooth|modem' "must be 'yes', 'except-bluetooth', 'modem' or empty"
+	check_setting WIFI_BAND '5|2\.4' "must be '5', '2.4' or empty"
+	check_setting WIFI_POWERSAVE 'yes' "must be 'yes' or empty"
 
-	if [ -n "$RADIOS_OFF" ] && [ -n "$WIFI_NAME" ]; then
+	if [ -n "$RADIOS_OFF" ] && [ "$RADIOS_OFF" != modem ] && [ -n "$WIFI_NAME" ]; then
 		die "RADIOS_OFF in $config_file turns Wi-Fi off too, so WIFI_NAME must be empty"
 	fi
 
@@ -721,7 +723,19 @@ write_system_settings() {
 #
 # With RADIOS_OFF=except-bluetooth, only the modem and Wi-Fi stay off. Bluetooth
 # needs the chip that it shares with Wi-Fi, but not the Wi-Fi driver.
+# With RADIOS_OFF=modem, only the modem stays off.
 write_radios_off() {
+	if [ "$RADIOS_OFF" = modem ]; then
+		write_rootfs_file 644 etc/modprobe.d/radios-off.conf <<-END
+			# RADIOS_OFF=modem in the image's settings: Wi-Fi and Bluetooth work.
+			# Delete this file and restart to use the modem too (with its antenna
+			# connected).
+			# Modem (LTE and GPS)
+			install qcom_q6v5_mss /bin/false
+		END
+		return
+	fi
+
 	if [ "$RADIOS_OFF" = except-bluetooth ]; then
 		write_rootfs_file 644 etc/modprobe.d/radios-off.conf <<-END
 			# RADIOS_OFF=except-bluetooth in the image's settings: only Bluetooth
@@ -770,12 +784,24 @@ write_wifi_connection() {
 	echo "[connection]"
 	echo "id=wifi"
 	echo "type=wifi"
+	if [ "$device" = tissot ]; then
+		# Never give up: after a power cut the board starts faster than the router.
+		echo "autoconnect-retries=0"
+	fi
 
 	echo
 	echo "[wifi]"
 	echo "mode=infrastructure"
 	# A semicolon would separate a list here, so it needs a backslash of its own.
 	echo "ssid=$(escape_connection_value "${WIFI_NAME//;/\\;}")"
+	case $WIFI_BAND in
+		5) echo "band=a" ;;
+		2.4) echo "band=bg" ;;
+	esac
+	if [ "$WIFI_POWERSAVE" = yes ]; then
+		# 3 is on. Without it, wifi-powersave-off.conf turns it off.
+		echo "powersave=3"
+	fi
 
 	if [ -n "$WIFI_PASSWORD" ]; then
 		echo
