@@ -1,0 +1,23 @@
+Subject: bluez5: ldac: only offer 44.1 and 48 kHz
+
+The Mi A1's sound card runs at 48 kHz, so 88.2 and 96 kHz would only be
+converted down again. LDAC spends the same number of bits either way: at
+48 kHz all of them go into what can be heard. And our receive buffer has a
+fixed number of samples, which lasts only half as long at 96 kHz.
+
+---
+diff --git a/spa/plugins/bluez5/a2dp-codec-ldac.c b/spa/plugins/bluez5/a2dp-codec-ldac.c
+index 9a403a5..219c23a 100644
+--- a/spa/plugins/bluez5/a2dp-codec-ldac.c
++++ b/spa/plugins/bluez5/a2dp-codec-ldac.c
+@@ -85,9 +85,7 @@ static int codec_fill_caps(const struct media_codec *codec, uint32_t flags,
+ 		.info.vendor_id = LDAC_VENDOR_ID,
+ 		.info.codec_id = LDAC_CODEC_ID,
+ 		.frequency = LDACBT_SAMPLING_FREQ_044100 |
+-			LDACBT_SAMPLING_FREQ_048000 |
+-			LDACBT_SAMPLING_FREQ_088200 |
+-			LDACBT_SAMPLING_FREQ_096000,
++			LDACBT_SAMPLING_FREQ_048000,
+ 		.channel_mode = LDACBT_CHANNEL_MODE_MONO |
+ 			LDACBT_CHANNEL_MODE_DUAL_CHANNEL |
+ 			LDACBT_CHANNEL_MODE_STEREO,

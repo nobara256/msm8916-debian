@@ -464,9 +464,13 @@ msm8916-debian
 │   │   └── optional/              changes that you can turn on yourself
 │   └── stable/SHA256SUMS          checksums of kernel.org's stable patches
 ├── lk2nd/patches                 our changes to lk2nd, for the Mi A1
+├── pipewire
+│   ├── patches/                   our changes to PipeWire
+│   └── check-codec.c              checks that the build can receive a Bluetooth codec
 ├── scripts
 │   ├── build-kernel.sh            fetch → patch → configure → dtb → compile → package
 │   ├── build-debian-rootfs.sh     build → verify → package
+│   ├── build-pipewire.sh          fetch → patch → compile → verify → package
 │   ├── build-lk1st-bootloader.sh  fetch → compile → sign → package
 │   ├── build-lk2nd-bootloader.sh  fetch → compile → package, for the Mi A1
 │   ├── dongle-edl-backup.sh       backs up a dongle to your computer
@@ -498,6 +502,7 @@ Fork this repository to run your own builds, and set `github_repo` in `scripts/p
 |---|---|---|---|
 | `kernel` | `build-kernel.sh` | `kernel-<version>-msm8916` | 15 minutes |
 | `debian-rootfs` | `build-debian-rootfs.sh` | `debian-rootfs` | 1 minute |
+| `pipewire` | `build-pipewire.sh` | `pipewire-<version>-wireplumber-<version>`, with LDAC | not measured yet |
 | `lk1st-bootloader` | `build-lk1st-bootloader.sh` | `lk1st-bootloader` | 1 minute |
 | `lk2nd-bootloader` | `build-lk2nd-bootloader.sh` | `lk2nd-bootloader`, for the Mi A1 | 1 minute |
 
@@ -506,6 +511,7 @@ Start them on the Actions page, or from a terminal:
 ```bash
 gh workflow run kernel.yml
 gh workflow run debian-rootfs.yml
+gh workflow run pipewire.yml --ref msm-tissot
 gh workflow run lk1st-bootloader.yml
 gh workflow run lk2nd-bootloader.yml --ref msm-tissot
 ```

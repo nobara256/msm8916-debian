@@ -1,0 +1,45 @@
+Subject: bluez5: ldac: work with Sony's library that can also decode
+
+Two small changes for the LDAC library with encoder and decoder in one:
+
+- ldac_ABR_get_handle() takes the path of a library now. NULL means: use the
+  one that is linked in.
+- Release the decoder too. It was never released, so every connection with
+  LDAC would lose some memory.
+
+---
+diff --git a/spa/plugins/bluez5/a2dp-codec-ldac.c b/spa/plugins/bluez5/a2dp-codec-ldac.c
+index c807332..9a403a5 100644
+--- a/spa/plugins/bluez5/a2dp-codec-ldac.c
++++ b/spa/plugins/bluez5/a2dp-codec-ldac.c
+@@ -471,7 +471,7 @@ static void *codec_init(const struct media_codec *codec, uint32_t flags,
+ #endif
+ 
+ #ifdef ENABLE_LDAC_ABR
+-	this->ldac_abr = ldac_ABR_get_handle();
++	this->ldac_abr = ldac_ABR_get_handle(NULL);
+ 	if (this->ldac_abr == NULL)
+ 		goto error_errno;
+ #endif
+@@ -559,6 +559,10 @@ error_errno:
+ error:
+ 	if (this && this->ldac)
+ 		ldacBT_free_handle(this->ldac);
++#ifdef ENABLE_LDAC_DEC
++	if (this && this->ldac_dec)
++		ldacBT_free_handle(this->ldac_dec);
++#endif
+ #ifdef ENABLE_LDAC_ABR
+ 	if (this && this->ldac_abr)
+ 		ldac_ABR_free_handle(this->ldac_abr);
+@@ -573,6 +577,10 @@ static void codec_deinit(void *data)
+ 	struct impl *this = data;
+ 	if (this->ldac)
+ 		ldacBT_free_handle(this->ldac);
++#ifdef ENABLE_LDAC_DEC
++	if (this->ldac_dec)
++		ldacBT_free_handle(this->ldac_dec);
++#endif
+ #ifdef ENABLE_LDAC_ABR
+ 	if (this->ldac_abr)
+ 		ldac_ABR_free_handle(this->ldac_abr);
