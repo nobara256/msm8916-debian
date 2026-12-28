@@ -503,7 +503,7 @@ Fork this repository to run your own builds, and set `github_repo` in `scripts/p
 |---|---|---|---|
 | `kernel` | `build-kernel.sh` | `kernel-<version>-msm8916` | 15 minutes |
 | `debian-rootfs` | `build-debian-rootfs.sh` | `debian-rootfs` | 1 minute |
-| `pipewire` | `build-pipewire.sh` | `pipewire-<version>-wireplumber-<version>`, with LDAC | not measured yet |
+| `pipewire` | `build-pipewire.sh` | `pipewire-<version>-wireplumber-<version>`, with LDAC | 2 minutes |
 | `lk1st-bootloader` | `build-lk1st-bootloader.sh` | `lk1st-bootloader` | 1 minute |
 | `lk2nd-bootloader` | `build-lk2nd-bootloader.sh` | `lk2nd-bootloader`, for the Mi A1 | 1 minute |
 
