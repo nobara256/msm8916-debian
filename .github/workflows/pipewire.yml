@@ -1,0 +1,80 @@
+# Builds PipeWire and WirePlumber from source, with our changes in pipewire/. Unlike
+# Debian's PipeWire, this one can receive LDAC. It also has aptX, aptX HD and LC3.
+#
+# Download "pipewire-<version>-wireplumber-<version>" has one tarball to unpack on
+# the board's root filesystem, a README.md, a list of its files and checksums. The
+# debian-rootfs workflow puts it into the root filesystem.
+#
+# All the work is done by scripts/build-pipewire.sh.
+
+name: pipewire
+# The debian-rootfs workflow takes the latest build whose name starts with "PipeWire ".
+# Builds of other versions than our defaults get another name, so it skips them.
+run-name: ${{ (inputs.pipewire_ref || inputs.wireplumber_ref) && 'Test build of ' || '' }}PipeWire ${{ inputs.pipewire_ref }} ${{ inputs.wireplumber_ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      pipewire_ref:
+        description: "PipeWire: tag, branch or commit. Empty: our default"
+        default: ""
+        required: false
+      wireplumber_ref:
+        description: "WirePlumber: tag, branch or commit. Empty: our default"
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build PipeWire and WirePlumber
+    # A native arm64 machine, with the same Debian release as the board: the
+    # programs use its libraries.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    container:
+      image: debian:trixie
+    env:
+      PIPEWIRE_REF: ${{ inputs.pipewire_ref }}
+      WIREPLUMBER_REF: ${{ inputs.wireplumber_ref }}
+      OUTPUT_DIR: out
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools and libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates file gettext git meson ninja-build pkgconf python3 \
+            libasound2-dev libbluetooth-dev libdbus-1-dev libfreeaptx-dev libglib2.0-dev \
+            liblc3-dev liblua5.4-dev libncurses-dev libreadline-dev libsbc-dev libsndfile1-dev \
+            libsystemd-dev libudev-dev systemd-dev
+      - name: Download the sources
+        run: scripts/build-pipewire.sh fetch
+      - name: Apply our changes
+        run: scripts/build-pipewire.sh patch
+      - name: Compile
+        run: scripts/build-pipewire.sh compile
+      - name: Check the result
+        run: scripts/build-pipewire.sh verify
+      - name: Package it
+        run: scripts/build-pipewire.sh package
+      - name: Choose the name of the download
+        id: download
+        # out/dist/pipewire-1.6.12-wireplumber-0.5.21-arm64.tar.gz
+        #   ->  pipewire-1.6.12-wireplumber-0.5.21
+        run: echo "name=$(basename out/dist/*.tar.gz -arm64.tar.gz)" >> "$GITHUB_OUTPUT"
+      - name: Upload the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.download.outputs.name }}
+          path: out/dist/
+          if-no-files-found: error
+          compression-level: 0
