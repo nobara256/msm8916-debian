@@ -41,6 +41,10 @@ DEBIAN_RELEASE=${DEBIAN_RELEASE:-trixie}
 DONGLE_USER=${DONGLE_USER:-debian}
 DONGLE_HOSTNAME=${DONGLE_HOSTNAME:-dongle}
 
+# Our own build of PipeWire and WirePlumber: the tarball from the pipewire workflow,
+# see scripts/build-pipewire.sh. Only "build" needs it.
+PIPEWIRE_TARBALL=${PIPEWIRE_TARBALL:-}
+
 
 # ------------------------------------------------------------------------------
 # Directories and files
@@ -51,7 +55,6 @@ repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 # Our own files for the root filesystem
 package_list=$repo_dir/debian/packages-list
 device_files_dir=$repo_dir/debian/rootfs        # copied to / as they are
-backports_rule=$device_files_dir/etc/apt/preferences.d/pipewire-from-backports
 
 # Everything we create goes here, outside of the repository. The workflow sets
 # OUTPUT_DIR to another place.
@@ -91,6 +94,15 @@ enabled_units=(
 # it instead, and only where a partition boot_a exists (the Mi A1).
 ab_slot_units=(
 	qbootctl.service
+)
+
+# These start with the user's session, which starts at boot.
+enabled_user_units=(
+	pipewire.socket
+	pipewire.service
+	pipewire-pulse.socket
+	pipewire-pulse.service
+	wireplumber.service
 )
 
 # apt would download its package lists every day, which is too heavy for a
@@ -135,15 +147,19 @@ required_files=(
 
 	# Bluetooth and audio
 	/usr/bin/bluetoothctl
-	/usr/bin/pipewire
-	/usr/bin/wireplumber
-	/usr/lib/aarch64-linux-gnu/spa-0.2/bluez5/libspa-bluez5.so
+	/usr/local/bin/pipewire
+	/usr/local/bin/wireplumber
+	/usr/local/lib/aarch64-linux-gnu/spa-0.2/bluez5/libspa-bluez5.so
+	/usr/local/lib/aarch64-linux-gnu/spa-0.2/bluez5/libspa-codec-bluez5-ldac.so
+	/usr/local/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_pipewire.so
+	/etc/alsa/conf.d/50-pipewire.conf
+	/etc/alsa/conf.d/99-pipewire-default.conf
+	/etc/security/limits.d/25-pw-rlimits.conf
 	/usr/share/dbus-1/system-services/org.freedesktop.RealtimeKit1.service
 	/usr/share/alsa/ucm2/ucm.conf
 	/usr/share/alsa/ucm2/conf.d/xiaomi-tissot/HiFi.conf  # headphones of the Mi A1
 	/etc/wireplumber/wireplumber.conf.d/51-tissot-sound.conf
 	/etc/wireplumber/wireplumber.conf.d/52-bluetooth-receiver.conf
-	/etc/apt/preferences.d/pipewire-from-backports
 
 	# Console and tools
 	/usr/sbin/agetty
@@ -155,6 +171,13 @@ unwanted_packages=(
 	lm-sensors
 	modemmanager
 	rmtfs
+
+	# We have our own build of these.
+	pipewire
+	pipewire-bin
+	libpipewire-0.3-0t64
+	libspa-0.2-modules
+	wireplumber
 )
 
 # Starting these finds missing libraries.
@@ -243,12 +266,16 @@ build() {
 	if [ -e "$rootfs_dir" ]; then
 		die "$rootfs_dir exists already, delete it first"
 	fi
+	if [ ! -f "$PIPEWIRE_TARBALL" ]; then
+		die "set PIPEWIRE_TARBALL to the tarball from the pipewire workflow"
+	fi
 	mkdir -p "$output_dir"
 
 	install_debian
 
 	mount_kernel_filesystems
 	copy_device_files
+	install_pipewire
 	choose_wifi_country_list
 	write_system_config
 	create_user
@@ -293,22 +320,12 @@ install_debian() {
 		"deb $debian_mirror/debian-security $DEBIAN_RELEASE-security $debian_components"
 	)
 
-	# Newer versions of some packages. apt only takes those that a file in
-	# preferences.d allows, so it must know that file before it installs anything.
-	# Later releases of Debian have a new enough PipeWire themselves.
-	local backports_options=()
-	if [ "$DEBIAN_RELEASE" = trixie ]; then
-		package_sources+=("deb $debian_mirror/debian trixie-backports $debian_components")
-		backports_options+=(--setup-hook="install -D -m 644 '$backports_rule' \"\$1/etc/apt/preferences.d/$(basename "$backports_rule")\"")
-	fi
-
 	mmdebstrap \
 		--mode=root \
 		--variant=minbase \
 		--format=directory \
 		"${apt_options[@]}" \
 		"${dpkg_options[@]}" \
-		"${backports_options[@]}" \
 		--include="$packages" \
 		"$DEBIAN_RELEASE" \
 		"$rootfs_dir" \
@@ -339,6 +356,19 @@ copy_device_files() {
 
 	# NetworkManager ignores connections that other users can read.
 	chmod 600 "$connections_dir"/*.nmconnection
+}
+
+# Unpack our PipeWire into /usr/local, and tell the system about its libraries.
+install_pipewire() {
+	tar \
+		--directory="$rootfs_dir" \
+		--keep-directory-symlink \
+		--no-overwrite-dir \
+		--extract --file="$PIPEWIRE_TARBALL"
+	in_rootfs ldconfig
+
+	# Create the group pipewire, from /etc/sysusers.d/pipewire.conf
+	in_rootfs systemd-sysusers pipewire.conf
 }
 
 # Choose the list of Wi-Fi channels per country that our kernel accepts. Debian has
@@ -421,6 +451,7 @@ create_user() {
 choose_units() {
 	in_rootfs systemctl enable "${enabled_units[@]}"
 	in_rootfs systemctl disable "${apt_timers[@]}" "${ab_slot_units[@]}"
+	in_rootfs systemctl --global enable "${enabled_user_units[@]}"
 
 	# Images are flashed at the size of their contents, and / grows to the whole
 	# partition at boot. Once it fills the partition, this does nothing. "systemctl
@@ -519,7 +550,7 @@ verify() {
 
 	check_required_files
 	check_unwanted_packages
-	check_pipewire_version
+	check_pipewire_libraries
 	check_units
 	check_first_boot
 	check_user
@@ -559,14 +590,20 @@ check_unwanted_packages() {
 	done
 }
 
-# Older versions ignore bluez5.decode-buffer.latency in
-# 52-bluetooth-receiver.conf, without a message.
-check_pipewire_version() {
-	local version
+# PipeWire loads most of its files while it runs, so starting it does not show if
+# one of them lacks a library.
+check_pipewire_libraries() {
+	local missing
 
-	version=$(in_rootfs dpkg-query --show --showformat='${Version}' libspa-0.2-bluetooth)
-	if ! in_rootfs dpkg --compare-versions "$version" ge 1.6; then
-		problem "PipeWire $version is too old for our Bluetooth buffer, it must be 1.6 or newer"
+	# "ldd" prints "libasound.so.2 => not found". It complains about scripts, and
+	# grep fails if it finds nothing: neither is a problem.
+	missing=$(
+		in_rootfs find /usr/local/bin /usr/local/lib/aarch64-linux-gnu -type f -exec ldd {} + 2> /dev/null |
+			grep 'not found' | LC_ALL=C sort --unique
+	) || true
+	if [ -n "$missing" ]; then
+		problem "PipeWire lacks these libraries:"
+		echo "$missing"
 	fi
 }
 
@@ -576,6 +613,12 @@ check_units() {
 	for unit in "${enabled_units[@]}"; do
 		if ! in_rootfs systemctl --quiet is-enabled "$unit"; then
 			problem "not enabled: $unit"
+		fi
+	done
+
+	for unit in "${enabled_user_units[@]}"; do
+		if ! in_rootfs systemctl --global --quiet is-enabled "$unit"; then
+			problem "not enabled for users: $unit"
 		fi
 	done
 
@@ -608,6 +651,10 @@ check_first_boot() {
 
 check_user() {
 	local password_hash
+
+	if ! in_rootfs id --name --groups "$DONGLE_USER" | grep --word-regexp pipewire > /dev/null; then
+		problem "$DONGLE_USER is not in the group pipewire, so sound gets no realtime priority"
+	fi
 
 	if [ "$(in_rootfs id --user "$DONGLE_USER")" != 1000 ]; then
 		problem "$DONGLE_USER does not have user id 1000"
@@ -736,6 +783,9 @@ write_content_lists() {
 	# Every enabled unit
 	in_rootfs systemctl list-unit-files --state=enabled --no-legend --no-pager |
 		awk '{ print $1 }' > "$results_dir/$result_name.units"
+
+	# The versions of our PipeWire, which is not a package
+	cp "$rootfs_dir/usr/local/share/pipewire-build/SOURCE" "$results_dir/$result_name.pipewire"
 
 	# The size of the big directories in MB
 	(

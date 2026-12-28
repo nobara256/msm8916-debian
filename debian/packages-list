@@ -51,13 +51,25 @@ python3-minimal
 
 # Bluetooth audio receiver
 bluez
-pipewire
-pipewire-pulse
-pipewire-alsa
-wireplumber
-libspa-0.2-bluetooth
 pulseaudio-utils
 rtkit
+
+# PipeWire and WirePlumber are our own build, see scripts/build-pipewire.sh. These are
+# the libraries that it needs. The pipewire workflow checks that none is missing.
+libasound2t64
+libbluetooth3
+libdbus-1-3
+libfreeaptx0
+libglib2.0-0t64
+liblc3-1
+liblua5.4-0
+libncursesw6
+libreadline8t64
+libsbc1
+libsndfile1
+libsystemd0
+libtinfo6
+libudev1
 
 # Sound card (Mi A1 headphones): PipeWire needs the profiles in alsa-ucm-conf to
 # find the headphones.

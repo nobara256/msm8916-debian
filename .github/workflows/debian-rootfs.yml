@@ -1,5 +1,8 @@
 # Builds the Debian root filesystem: the packages from debian/packages-list, the
-# files from debian/rootfs/ and the basic settings, in about 1 minute.
+# files from debian/rootfs/, our PipeWire and the basic settings, in about 1 minute.
+#
+# PipeWire comes from the latest build of the pipewire workflow on the same branch, so
+# run that one first. GitHub deletes builds after some months: then run it again.
 #
 # Download "debian-rootfs" has one tarball, lists of its packages and services,
 # and checksums. It contains nothing personal and no kernel.
@@ -17,9 +20,14 @@ on:
         description: "Code name of the Debian release, such as trixie"
         default: trixie
         required: true
+      pipewire_run:
+        description: "PipeWire: the number in the address of a run of the pipewire workflow. Empty: the latest build of this branch"
+        default: ""
+        required: false
 
 permissions:
   contents: read
+  actions: read         # to download the PipeWire build
 
 jobs:
   build:
@@ -42,7 +50,26 @@ jobs:
       - name: Install the build tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends mmdebstrap pigz tar ca-certificates
+          apt-get install -y --no-install-recommends mmdebstrap pigz tar ca-certificates gh
+      - name: Download our PipeWire build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PIPEWIRE_RUN: ${{ inputs.pipewire_run }}
+        run: |
+          # Test builds have another name, so this never takes one of those.
+          run_id=${PIPEWIRE_RUN:-$(gh run list --workflow pipewire.yml --branch "$GITHUB_REF_NAME" \
+            --status success --limit 50 --json databaseId,displayTitle \
+            --jq '[.[] | select(.displayTitle | startswith("PipeWire "))][0].databaseId // empty')}
+          if [ -z "$run_id" ]; then
+            echo "ERROR: found no build of PipeWire on $GITHUB_REF_NAME, run the pipewire workflow first" >&2
+            exit 1
+          fi
+          echo "PipeWire from run $run_id"
+          gh run download "$run_id" --pattern 'pipewire-*' --dir pipewire-build
+          cd pipewire-build/pipewire-*/
+          sha256sum --check SHA256SUMS
+          echo "PIPEWIRE_TARBALL=$(realpath pipewire-*.tar.gz)" >> "$GITHUB_ENV"
       - name: Install Debian and set it up
         run: scripts/build-debian-rootfs.sh build
       - name: Check the result

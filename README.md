@@ -28,7 +28,7 @@ kernel and the system, a script on your computer adds your settings, and you fla
 | Wi-Fi | ✅ | 2.4 GHz. May reconnect now and then, which takes about a second |
 | SSH | ✅ | With your key from the first boot |
 | USB serial console | ✅ | Works without Wi-Fi |
-| Bluetooth | ✅ | The adapter is detected; BlueZ and PipeWire are installed for audio |
+| Bluetooth | ✅ | The adapter is detected; BlueZ and our own build of PipeWire, with LDAC, are installed for audio |
 | Battery voltage | ⚠️ | Raw values only |
 | USB network | ⚠️ | Set up with a link-local address, not tested much |
 | 4G modem, SIM | ❌ | Turned off, to free 86 MB of memory. You can [turn it on](#turn-on-the-4g-modem), but nobody has tested it yet |
@@ -465,6 +465,7 @@ msm8916-debian
 │   └── stable/SHA256SUMS          checksums of kernel.org's stable patches
 ├── lk2nd/patches                 our changes to lk2nd, for the Mi A1
 ├── pipewire
+│   ├── README.md                  what it needs, how to install it; also in the tarball
 │   ├── patches/                   our changes to PipeWire
 │   └── check-codec.c              checks that the build can receive a Bluetooth codec
 ├── scripts
@@ -510,8 +511,8 @@ Start them on the Actions page, or from a terminal:
 
 ```bash
 gh workflow run kernel.yml
-gh workflow run debian-rootfs.yml
-gh workflow run pipewire.yml --ref msm-tissot
+gh workflow run pipewire.yml --ref msm-tissot       # before debian-rootfs, which contains it
+gh workflow run debian-rootfs.yml --ref msm-tissot
 gh workflow run lk1st-bootloader.yml
 gh workflow run lk2nd-bootloader.yml --ref msm-tissot
 ```

@@ -17,22 +17,11 @@
 # workflow on GitHub runs these same steps, in a Debian arm64 container. It has to
 # be the Debian release of the board, because the programs use its libraries.
 #
-# Everything goes to /usr/local. Programs, libraries and services there come before
-# those in /usr. So Debian's packages can stay, and they have to: they bring the
-# libraries that ours need, the ALSA plugin and the links that start the services.
+# Everything goes to /usr/local, which comes before /usr. The root filesystem has
+# only this build. It also works next to Debian's packages.
 #
-# To install it on the board, as root:
-#
-#   tar -C / --keep-directory-symlink --no-overwrite-dir -xzf pipewire-....tar.gz
-#   ldconfig
-#
-# To go back to Debian's, as root:
-#
-#   cd / && xargs -d '\n' rm -f < /usr/local/share/pipewire-build/FILES
-#   ldconfig
-#
-# After both: systemctl --user daemon-reload, then restart pipewire,
-# pipewire-pulse and wireplumber, as the user.
+# How to install and remove it, and what it needs: pipewire/README.md. That file is
+# in the tarball too, with a list of the libraries, which "package" fills in.
 
 # Stop at the first error, also inside functions and pipes, and treat unset
 # variables as errors.
@@ -73,6 +62,8 @@ repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 # Our own files for PipeWire
 our_patches_dir=$repo_dir/pipewire/patches
 codec_checker_source=$repo_dir/pipewire/check-codec.c
+readme_template=$repo_dir/pipewire/README.md
+package_list=$repo_dir/debian/packages-list # what is installed on the board
 
 # Everything we create goes here, outside of the repository. The workflow sets
 # OUTPUT_DIR to another place.
@@ -84,6 +75,7 @@ ldac_dir=$output_dir/ldac
 build_dir=$output_dir/build                 # compiled files
 package_dir=$output_dir/root                # the contents of the tarball
 results_dir=$output_dir/dist                # the finished files
+library_table=$build_dir/libraries.md       # "verify" writes it, for the README
 
 # Where the files go on the board
 prefix=/usr/local
@@ -130,9 +122,9 @@ pipewire_options=(
 	-Dreadline=enabled
 	-Dsession-managers=[]                   # we build WirePlumber ourselves
 
-	# On by default, but of no use here. The package pipewire-alsa stays Debian's:
-	# ALSA only looks for plugins in /usr/lib.
-	-Dpipewire-alsa=disabled
+	-Dpipewire-alsa=enabled                 # programs that use ALSA play through PipeWire
+
+	# On by default, but of no use here
 	-Dpipewire-jack=disabled
 	-Dpipewire-v4l2=disabled
 	-Dvideoconvert=disabled
@@ -141,7 +133,7 @@ pipewire_options=(
 	-Dflatpak=disabled
 	-Dexamples=disabled
 	-Dtests=disabled
-	-Drlimits-install=false                 # Debian's package has this file
+	-Drlimits-install=false                 # in debian/rootfs/, because it goes to /etc
 )
 
 wireplumber_options=(
@@ -156,16 +148,6 @@ codecs_to_check=(
 	"ldac ldac"                             # name of the file, names of the codecs
 	"aptx aptx_hd aptx"
 	"lc3 lc3"
-)
-
-# Debian's packages on the board, see debian/packages-list. Our programs may only
-# use libraries that come with these.
-packages_on_board=(
-	libspa-0.2-bluetooth
-	pipewire
-	pipewire-alsa
-	pipewire-pulse
-	wireplumber
 )
 
 
@@ -353,44 +335,65 @@ check_codecs() {
 	done
 }
 
-# Every library that our programs need must be one of ours, or come with Debian's
-# packages on the board. The build machine has many more.
+# Every library that our files need must be one of ours, or come from a package in
+# debian/packages-list. The build machine has many more. This also writes the table
+# of libraries for the README.
 check_libraries() {
-	local board_packages=$build_dir/board-packages
-	local needed_libraries
-	local binaries
+	local needed_by=$build_dir/needed-by
+	local file
 	local library
 	local package
+	local users
 	local missing=0
 
-	# All packages that these need, and so on. Names in < > are not real packages.
-	apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
-		--no-breaks --no-replaces --no-enhances "${packages_on_board[@]}" |
-		sed -n 's/^\([a-z0-9].*\)$/\1/p' | LC_ALL=C sort --unique > "$board_packages"
+	# One line for each file and each library it needs: "libasound.so.2 libspa-alsa.so"
+	while IFS= read -r file; do
+		readelf --dynamic "$file" |
+			sed -n "s|.*(NEEDED).*\[\(.*\)\]|\1 $(basename "$file")|p"
+	done < <(list_binaries) | LC_ALL=C sort --unique > "$needed_by"
+	[ -s "$needed_by" ] || die "found no programs in $staged_dir"
 
-	binaries=$(list_binaries)
-	[ -n "$binaries" ] || die "found no programs in $staged_dir"
-	needed_libraries=$(
-		xargs -d '\n' readelf --dynamic <<< "$binaries" |
-			sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | LC_ALL=C sort --unique
-	)
-
-	for library in $needed_libraries; do
+	: > "$library_table"
+	while IFS= read -r library; do
 		if [ -e "$staged_library_dir/$library" ]; then
 			continue
 		fi
-		# "libasound2t64:arm64: /usr/lib/aarch64-linux-gnu/libasound.so.2"
-		# Some also have lines that start with "diversion by", which say nothing here.
-		package=$(
-			dpkg --search "*/$library" 2> /dev/null |
-				sed -e '/^diversion by /d' -e 's/:.*//' | head -n 1
-		) || true
-		if [ -z "$package" ] || ! grep --quiet --line-regexp --fixed-strings "$package" "$board_packages"; then
-			echo "PROBLEM: $library (package: ${package:-none}) is not on the board"
+
+		package=$(package_of_library "$library")
+		if ! is_on_board "$package"; then
+			echo "PROBLEM: $library is needed, but ${package:-its package} is not in debian/packages-list"
 			missing=$((missing + 1))
 		fi
-	done
+		users=$(awk -v library="$library" '$1 == library { print $2 }' "$needed_by" | describe_users)
+		echo "| \`$package\` | \`$library\` | $users |" >> "$library_table"
+	done < <(cut -d ' ' -f 1 "$needed_by" | uniq)
+
+	cat "$library_table"
 	[ "$missing" -eq 0 ] || die "$missing libraries would be missing on the board"
+}
+
+# Print the Debian package that a library is in. Prints nothing if there is none.
+package_of_library() {
+	# "libasound2t64:arm64: /usr/lib/aarch64-linux-gnu/libasound.so.2"
+	# Some also have lines that start with "diversion by", which say nothing here.
+	dpkg --search "*/$1" 2> /dev/null |
+		sed -e '/^diversion by /d' -e 's/:.*//' | head -n 1 || true
+}
+
+# Usage: is_on_board PACKAGE
+is_on_board() {
+	# Every Debian system has the C library.
+	[ "$1" = libc6 ] ||
+		sed -e 's/#.*//' -e 's/[[:space:]]//g' "$package_list" |
+			grep --line-regexp --fixed-strings -- "${1:-no package}" > /dev/null
+}
+
+# Read names of files, one per line, and print up to four of them in one line.
+describe_users() {
+	awk '
+		NR <= 4 { text = text (NR > 1 ? ", " : "") "`" $0 "`" }
+		END     { print text (NR > 4 ? " and " NR - 4 " more" : "") }
+	'
 }
 
 
@@ -420,7 +423,7 @@ remove_development_files() {
 		"$staged_library_dir/pkgconfig" \
 		"$staged_dir/share/locale"
 
-	# Everything must be in /usr/local, so it cannot replace a file of Debian's.
+	# Everything must be in /usr/local, so it cannot replace a file of a Debian package.
 	if [ "$(cd "$package_dir" && find . -type f -not -path ".$prefix/*" | wc -l)" -gt 0 ]; then
 		find "$package_dir" -type f -not -path "$staged_dir/*"
 		die "these files are not in $prefix"
@@ -443,11 +446,37 @@ add_build_information() {
 	} > "$info_dir/SOURCE"
 	cp "$info_dir/SOURCE" "$results_dir/SOURCE"
 
+	write_readme > "$info_dir/README.md"
+	cp "$info_dir/README.md" "$results_dir/README.md"
+
 	# For removing it again: every file and link, relative to /
 	: > "$info_dir/FILES"
 	(cd "$package_dir" && find usr -not -type d | LC_ALL=C sort) > "$build_dir/FILES"
 	mv "$build_dir/FILES" "$info_dir/FILES"
 	cp "$info_dir/FILES" "$results_dir/FILES"
+}
+
+# Print pipewire/README.md, with the versions and the libraries of this build.
+write_readme() {
+	local line
+
+	while IFS= read -r line; do
+		case $line in
+			@VERSIONS@)
+				echo '```'
+				cat "$package_dir$build_info_dir/SOURCE"
+				echo '```'
+				;;
+			@LIBRARIES@)
+				echo "| Package | Library | Used by |"
+				echo "|---|---|---|"
+				cat "$library_table"
+				;;
+			*)
+				echo "$line"
+				;;
+		esac
+	done < "$readme_template"
 }
 
 # Usage: create_tarball FILE

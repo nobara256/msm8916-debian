@@ -2,11 +2,15 @@
 # Debian's PipeWire, this one can receive LDAC. It also has aptX, aptX HD and LC3.
 #
 # Download "pipewire-<version>-wireplumber-<version>" has one tarball to unpack on
-# the board's root filesystem, a list of its files and checksums. How to install
-# and remove it: see scripts/build-pipewire.sh, which does all the work.
+# the board's root filesystem, a README.md, a list of its files and checksums. The
+# debian-rootfs workflow puts it into the root filesystem.
+#
+# All the work is done by scripts/build-pipewire.sh.
 
 name: pipewire
-run-name: PipeWire ${{ inputs.pipewire_ref || '(default)' }}, WirePlumber ${{ inputs.wireplumber_ref || '(default)' }}
+# The debian-rootfs workflow takes the latest build whose name starts with "PipeWire ".
+# Builds of other versions than our defaults get another name, so it skips them.
+run-name: ${{ (inputs.pipewire_ref || inputs.wireplumber_ref) && 'Test build of ' || '' }}PipeWire ${{ inputs.pipewire_ref }} ${{ inputs.wireplumber_ref }}
 
 on:
   workflow_dispatch:
@@ -50,7 +54,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             build-essential ca-certificates file gettext git meson ninja-build pkgconf python3 \
             libasound2-dev libbluetooth-dev libdbus-1-dev libfreeaptx-dev libglib2.0-dev \
-            liblc3-dev liblua5.4-dev libreadline-dev libsbc-dev libsndfile1-dev \
+            liblc3-dev liblua5.4-dev libncurses-dev libreadline-dev libsbc-dev libsndfile1-dev \
             libsystemd-dev libudev-dev systemd-dev
       - name: Download the sources
         run: scripts/build-pipewire.sh fetch
