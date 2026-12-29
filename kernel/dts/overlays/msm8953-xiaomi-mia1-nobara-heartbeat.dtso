@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Heartbeat for the Mi A1 (tissot): the white notification LED blinks twice
+ * Heartbeat for the Mi A1 (xiaomi-mia1): the white notification LED blinks twice
  * about once a second while the kernel runs, and faster under load. The bare
  * board has no screen, so this shows that it is alive.
  *

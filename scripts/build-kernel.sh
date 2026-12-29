@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # Build the Linux kernel for one of our chips: the MSM8916 of the 4G dongles,
-# or the MSM8953 of the Xiaomi Mi A1 (tissot). SOC chooses which.
+# or the MSM8953 of the Xiaomi Mi A1 (xiaomi-mia1). SOC chooses which.
 #
 # Usage: [SOC=msm8916|msm8953] scripts/build-kernel.sh STEP
 #
@@ -46,7 +46,7 @@ trap 'echo "ERROR: line $LINENO failed: $BASH_COMMAND" >&2' ERR
 
 # The chip to build for:
 #   msm8916   the 4G modem dongles
-#   msm8953   the Xiaomi Mi A1 (tissot)
+#   msm8953   the Xiaomi Mi A1 (xiaomi-mia1)
 SOC=${SOC:-msm8916}
 
 # The defaults of the next settings depend on the chip.
@@ -112,7 +112,7 @@ stable_checksums=$repo_dir/kernel/stable/SHA256SUMS
 # to another place.
 case $SOC in
 	msm8916) device_dir=${DONGLE_DIR:-$HOME/msm8916-debian-dongle} ;;
-	msm8953) device_dir=${TISSOT_DIR:-$HOME/msm8953-debian-tissot} ;;
+	msm8953) device_dir=${XIAOMI_MIA1_DIR:-$HOME/msm8953-debian-tissot} ;;
 esac
 output_dir=$(realpath --canonicalize-missing "${OUTPUT_DIR:-$device_dir/build/kernel}")
 source_dir=${SOURCE_DIR:-$output_dir/linux}   # the downloaded kernel source

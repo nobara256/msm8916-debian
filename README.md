@@ -387,9 +387,9 @@ To go back, enter EDL mode and run `edl w aboot backup-aboot.img`.
   your file is older, *before* you flash the bootloader.
 - It is not enough for a dongle with Android. See [From Android to Debian](#from-android-to-debian).
 
-## The Mi A1 (tissot)
+## The Mi A1 (xiaomi-mia1)
 
-Work in progress on the branch `msm-tissot`: the same system for a bare Xiaomi Mi A1 board (MSM8953). So far only its
+Work in progress on the branch `msm-xiaomi-mia1`: the same system for a bare Xiaomi Mi A1 board (MSM8953). So far only its
 bootloader is built here.
 
 The Mi A1 keeps its own bootloader, which is unlocked. That bootloader starts **lk2nd** from the `boot_a` or `boot_b`
@@ -451,7 +451,7 @@ tree named there, and the kernel starts Debian from the `rootfs` partition.
 ```
 msm8916-debian
 ├── dongle.conf.example            settings, to copy to dongle.conf
-├── tissot.conf.example            the same for the Mi A1 (--device tissot)
+├── xiaomi-mia1.conf.example       the same for the Mi A1 (--device xiaomi-mia1)
 ├── debian
 │   ├── packages-list              packages to install
 │   └── rootfs/                    files copied to / as they are
@@ -511,10 +511,10 @@ Start them on the Actions page, or from a terminal:
 
 ```bash
 gh workflow run kernel.yml
-gh workflow run pipewire.yml --ref msm-tissot       # before debian-rootfs, which contains it
-gh workflow run debian-rootfs.yml --ref msm-tissot
+gh workflow run pipewire.yml --ref msm-xiaomi-mia1  # before debian-rootfs, which contains it
+gh workflow run debian-rootfs.yml --ref msm-xiaomi-mia1
 gh workflow run lk1st-bootloader.yml
-gh workflow run lk2nd-bootloader.yml --ref msm-tissot
+gh workflow run lk2nd-bootloader.yml --ref msm-xiaomi-mia1
 ```
 
 <details>
@@ -543,7 +543,7 @@ The configuration stays the same within a major.minor version.
 Run the `kernel` workflow with `extra_version`, for example:
 
 ```bash
-gh workflow run kernel.yml --ref msm-tissot -f soc=msm8953 -f extra_version=-devel-0
+gh workflow run kernel.yml --ref msm-xiaomi-mia1 -f soc=msm8953 -f extra_version=-devel-0
 ```
 
 Its version is then `7.3.10-msm8953-nobara-devel-0`. The kernel, the device trees and the modules all have that name, so

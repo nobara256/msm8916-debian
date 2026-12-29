@@ -1,10 +1,10 @@
-# Builds lk2nd for the Xiaomi Mi A1 (tissot, MSM8953): the bootloader that the
+# Builds lk2nd for the Xiaomi Mi A1 (xiaomi-mia1, MSM8953): the bootloader that the
 # phone's own unlocked bootloader starts, and that then starts our kernel. Takes
 # about 1 minute. No signature is needed.
 #
 # Download "lk2nd-bootloader" has two images for the boot_a or boot_b partition
 # (the normal one, and one that always stops in fastboot), what they were built
-# from, and checksums. Read "The Mi A1 (tissot)" in README.md before you flash one.
+# from, and checksums. Read "The Mi A1 (xiaomi-mia1)" in README.md before you flash one.
 #
 # All the work is done by scripts/build-lk2nd-bootloader.sh.
 

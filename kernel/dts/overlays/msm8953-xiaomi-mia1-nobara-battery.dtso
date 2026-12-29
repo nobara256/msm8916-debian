@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Overlay for msm8953-xiaomi-tissot-nobara.dts: charging limits for another
+ * Overlay for msm8953-xiaomi-mia1-nobara.dts: charging limits for another
  * battery than the phone's own.
  *
  * The kernel's device tree describes the battery of the Mi A1, which is charged

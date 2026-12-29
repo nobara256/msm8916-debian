@@ -20,7 +20,7 @@ Usage: scripts/usb-console.py [--board NAME] COMMAND ...
     pull REMOTE LOCAL           copy a file from the board, checked by SHA-256
     shell                       interactive shell; Ctrl-] leaves it
 
---board: "tissot" (or "mi-a1"), "dongle", a part of the name under
+--board: "xiaomi-mia1" (or "mi-a1"), "dongle", a part of the name under
 /dev/serial/by-id/, or a device path. Without it, the only console connected is
 used. The environment variable USB_CONSOLE_BOARD sets the default.
 
@@ -62,7 +62,7 @@ import tty
 BY_ID_DIR = "/dev/serial/by-id"
 # Our gadgets' USB names, as /dev/serial/by-id/ shows them
 BOARD_NAMES = {
-    "tissot": "Xiaomi_Mi_A1",
+    "xiaomi-mia1": "Xiaomi_Mi_A1",
     "mi-a1": "Xiaomi_Mi_A1",
     "dongle": "4G_Wifi_Dongle",
 }
@@ -461,7 +461,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Talk to a board over its USB serial console (CDC ACM), without a network.")
     parser.add_argument("--board", default=os.environ.get("USB_CONSOLE_BOARD"),
-                        help="tissot, dongle, part of the by-id name, or a device path")
+                        help="xiaomi-mia1, dongle, part of the by-id name, or a device path")
     parser.add_argument("--open-timeout", type=float, default=60,
                         help="seconds to wait for a busy or missing port (default 60)")
     commands = parser.add_subparsers(dest="name", required=True)

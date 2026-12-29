@@ -7,7 +7,7 @@
 #
 #   scripts/write-edl-images.sh write-images --img-dir DIR
 #       [--reference-dir DIR] [--backup-dir DIR]
-#   scripts/write-edl-images.sh write-images --device tissot --img-dir DIR
+#   scripts/write-edl-images.sh write-images --device xiaomi-mia1 --img-dir DIR
 #
 #       Install the images that prepare-edl-images.sh made. What happens depends
 #       on what is on the dongle now:
@@ -28,8 +28,8 @@
 #
 #       The new partition table is made from the layout file in dongle/.
 #
-#       With --device tissot, for the Xiaomi Mi A1: the images from
-#       "prepare-edl-images.sh --device tissot". Its partition table, firmware,
+#       With --device xiaomi-mia1, for the Xiaomi Mi A1: the images from
+#       "prepare-edl-images.sh --device xiaomi-mia1". Its partition table, firmware,
 #       stock bootloader and calibration data stay. Only three partitions of the
 #       active slot X are written: userdata (Debian), system_X (/boot) and boot_X
 #       (lk2nd, last). The board must already be unlocked.
@@ -48,7 +48,7 @@
 #
 # For the Mi A1, the edl program must send the Xiaomi loader that fits the board.
 # Set EDL_LOADER to it. If it is not set, the loader is looked for in
-# ~/msm8953-debian-tissot/tools/edl/Loaders/xiaomi/ (TISSOT_DIR sets another
+# ~/msm8953-debian-tissot/tools/edl/Loaders/xiaomi/ (XIAOMI_MIA1_DIR sets another
 # folder than ~/msm8953-debian-tissot), and so is the edl program, when
 # EDL_COMMAND is not set.
 #
@@ -107,30 +107,30 @@ declare -A image_files=(
 
 
 # ------------------------------------------------------------------------------
-# The Mi A1 (tissot): what is written there
+# The Mi A1 (xiaomi-mia1): what is written there
 # ------------------------------------------------------------------------------
 
 # The folder of the downloads, images, tools and backups.
-tissot_dir=${TISSOT_DIR:-$HOME/msm8953-debian-tissot}
+xiaomi_mia1_dir=${XIAOMI_MIA1_DIR:-$HOME/msm8953-debian-tissot}
 
 # The chip, as edl reports it: MSM8953.
-tissot_chip_id=0x000460e1
+xiaomi_mia1_chip_id=0x000460e1
 
 # The Xiaomi loader for this board (its signature fits the board's key), and the
 # edl program, if they are not named.
-tissot_loader=$tissot_dir/tools/edl/Loaders/xiaomi/000460e100000000_57158eaf1814d78f.bin
-tissot_edl=$tissot_dir/tools/venv-edl/bin/edl
+xiaomi_mia1_loader=$xiaomi_mia1_dir/tools/edl/Loaders/xiaomi/000460e100000000_57158eaf1814d78f.bin
+xiaomi_mia1_edl=$xiaomi_mia1_dir/tools/venv-edl/bin/edl
 
 # lk2nd, in the image folder. Not the "-fastboot" build: it never starts a kernel.
-tissot_lk2nd_pattern='lk2nd-msm8953-*-nobara.img'
+xiaomi_mia1_lk2nd_pattern='lk2nd-msm8953-*-nobara.img'
 
 # Partitions that only this board has, so that the table is recognised as the Mi A1's.
-tissot_partitions=(persist modemst1 modemst2 fsg devinfo modem_a modem_b dsp)
+xiaomi_mia1_partitions=(persist modemst1 modemst2 fsg devinfo modem_a modem_b dsp)
 
-# The only partitions that are written, with X the active slot. Set by plan_tissot.
-tissot_writable=()
+# The only partitions that are written, with X the active slot. Set by plan_xiaomi_mia1.
+xiaomi_mia1_writable=()
 
-# The device: dongle or tissot. Set by --device.
+# The device: dongle or xiaomi-mia1. Set by --device.
 device=dongle
 device_name="the dongle"
 
@@ -416,8 +416,8 @@ plan_images() {
 	echo "Debian images for the host name $new_host_name, kernel $new_kernel"
 	echo "Kernel options: $new_options"
 
-	if [ "$device" = tissot ]; then
-		plan_tissot
+	if [ "$device" = xiaomi-mia1 ]; then
+		plan_xiaomi_mia1
 		return
 	fi
 	case ${dongle_info[layout]}-${dongle_info[bootloader]} in
@@ -427,7 +427,7 @@ plan_images() {
 			die "the dongle has partitions for Debian, but not the bootloader lk1st. It would not start our images"
 			;;
 		ab-*)
-			die "this board has A/B slots, so it is not a dongle. For the Mi A1, add --device tissot"
+			die "this board has A/B slots, so it is not a dongle. For the Mi A1, add --device xiaomi-mia1"
 			;;
 		*)
 			die "this script does not know the partitions on this dongle, so it cannot tell what to keep"
@@ -470,7 +470,7 @@ plan_update() {
 }
 
 # The Mi A1: write Debian into the active slot, and keep everything else.
-plan_tissot() {
+plan_xiaomi_mia1() {
 	local slot=${dongle_info[slot]:-}
 	local other
 	local name
@@ -478,11 +478,11 @@ plan_tissot() {
 	local lk2nd
 
 	[ "${dongle_info[layout]}" = ab ] || die "this board has no A/B slots, so it is not the Mi A1"
-	for name in "${tissot_partitions[@]}"; do
+	for name in "${xiaomi_mia1_partitions[@]}"; do
 		has_partition "$name" || die "this board has no partition $name, so it is not the Mi A1"
 	done
-	if [ -n "${dongle_info[chip_id]:-}" ] && [ "${dongle_info[chip_id]}" != "$tissot_chip_id" ]; then
-		die "the chip is ${dongle_info[chip_id]}, not MSM8953 ($tissot_chip_id). This is not the Mi A1"
+	if [ -n "${dongle_info[chip_id]:-}" ] && [ "${dongle_info[chip_id]}" != "$xiaomi_mia1_chip_id" ]; then
+		die "the chip is ${dongle_info[chip_id]}, not MSM8953 ($xiaomi_mia1_chip_id). This is not the Mi A1"
 	fi
 	case $slot in
 		a) other=b ;;
@@ -493,8 +493,8 @@ plan_tissot() {
 	esac
 
 	headline "Slot $slot"
-	tissot_writable=("boot_$slot" "system_$slot" userdata)
-	echo "The stock bootloader starts slot $slot. Written: ${tissot_writable[*]}"
+	xiaomi_mia1_writable=("boot_$slot" "system_$slot" userdata)
+	echo "The stock bootloader starts slot $slot. Written: ${xiaomi_mia1_writable[*]}"
 
 	# lk2nd looks for extlinux.conf on all ext2 filesystems, and may start the first
 	# one it finds. So the other slot and the root filesystem must have none.
@@ -507,9 +507,9 @@ plan_tissot() {
 
 	# lk2nd: the normal build, which starts the kernel. It needs whole sectors.
 	# shellcheck disable=SC2206              # the shell looks for the file
-	found=("$img_dir"/$tissot_lk2nd_pattern)
+	found=("$img_dir"/$xiaomi_mia1_lk2nd_pattern)
 	if [ "${#found[@]}" != 1 ] || [ ! -f "${found[0]}" ]; then
-		die "$img_dir must have exactly one file $tissot_lk2nd_pattern. Make new images with prepare-edl-images.sh --device tissot"
+		die "$img_dir must have exactly one file $xiaomi_mia1_lk2nd_pattern. Make new images with prepare-edl-images.sh --device xiaomi-mia1"
 	fi
 	check_directory "$img_dir" "$(basename "${found[0]}")"
 	lk2nd=$work_dir/new-boot
@@ -776,9 +776,9 @@ add_write() {
 
 	# On the Mi A1 only a few partitions may be written, and only at their start:
 	# never persist, the modem's data or the firmware.
-	if [ "$device" = tissot ]; then
-		if [[ " ${tissot_writable[*]} " != *" $3 "* ]] || [ "$1" != "${first_sector[$3]:-}" ]; then
-			die "refusing to write $3 at sector $1 of the Mi A1: not one of ${tissot_writable[*]}"
+	if [ "$device" = xiaomi-mia1 ]; then
+		if [[ " ${xiaomi_mia1_writable[*]} " != *" $3 "* ]] || [ "$1" != "${first_sector[$3]:-}" ]; then
+			die "refusing to write $3 at sector $1 of the Mi A1: not one of ${xiaomi_mia1_writable[*]}"
 		fi
 	fi
 	file_bytes=$(stat --format=%s "$2")
@@ -819,7 +819,7 @@ show_plan_and_confirm() {
 
 	echo
 	echo "$loss_text"
-	if [ "$device" = tissot ]; then
+	if [ "$device" = xiaomi-mia1 ]; then
 		ask "Can you enter EDL mode by the test points? It is the way back if Debian does not start" ||
 			die "without it, a board that does not start could not be repaired. Nothing was written"
 	elif [ -n "$new_table" ]; then
@@ -889,8 +889,8 @@ finish() {
 	else
 		echo "${device_name^} did not restart by itself. Unplug it and plug it in again."
 	fi
-	if [ "$command" = write-images ] && [ "$device" = tissot ]; then
-		echo "Log in over USB: scripts/usb-console.py --board tissot shell, or ssh to its"
+	if [ "$command" = write-images ] && [ "$device" = xiaomi-mia1 ]; then
+		echo "Log in over USB: scripts/usb-console.py --board xiaomi-mia1 shell, or ssh to its"
 		echo "link-local address. If it stays in lk2nd's fastboot, lk2nd's log tells why:"
 		echo "fastboot oem log && fastboot get_staged log.txt"
 	elif [ "$command" = write-images ]; then
@@ -901,7 +901,7 @@ finish() {
 # Delete our temporary files. If the dongle is half written, say what to do.
 clean_up() {
 	rm -rf "$work_dir"
-	if [ -n "$dongle_is_changing" ] && [ "$device" = tissot ]; then
+	if [ -n "$dongle_is_changing" ] && [ "$device" = xiaomi-mia1 ]; then
 		echo >&2
 		echo "IMPORTANT: the Mi A1 is only partly written. lk2nd is written last, so the one that" >&2
 		echo "was there still starts: enter EDL with 'fastboot oem reboot-edl' or by the test" >&2
@@ -921,7 +921,7 @@ clean_up() {
 usage() {
 	echo "Usage:" >&2
 	echo "  $0 write-images --img-dir DIR [--reference-dir DIR] [--backup-dir DIR] [-y]" >&2
-	echo "  $0 write-images --device tissot --img-dir DIR [-y]" >&2
+	echo "  $0 write-images --device xiaomi-mia1 --img-dir DIR [-y]" >&2
 	echo "  $0 restore-backup --backup-dir DIR [-y]" >&2
 	exit 1
 }
@@ -979,17 +979,17 @@ case $device in
 	dongle)
 		images_soc=msm8916
 		;;
-	tissot)
+	xiaomi-mia1)
 		images_soc=msm8953
 		device_name="the Mi A1"
 		[ -z "$reference_dir$backup_dir" ] || die "the Mi A1 needs no --reference-dir or --backup-dir: its own partitions stay"
-		[ -n "$edl_command_given" ] || [ ! -x "$tissot_edl" ] || EDL_COMMAND=$tissot_edl
-		[ -n "$backup_dir_given" ] || BACKUP_DIR=$tissot_dir/backups
-		EDL_LOADER=${EDL_LOADER:-$tissot_loader}
+		[ -n "$edl_command_given" ] || [ ! -x "$xiaomi_mia1_edl" ] || EDL_COMMAND=$xiaomi_mia1_edl
+		[ -n "$backup_dir_given" ] || BACKUP_DIR=$xiaomi_mia1_dir/backups
+		EDL_LOADER=${EDL_LOADER:-$xiaomi_mia1_loader}
 		[ -f "$EDL_LOADER" ] || die "the loader for the Mi A1 is missing: $EDL_LOADER. Set EDL_LOADER"
 		;;
 	*)
-		die "unknown --device: '$device', must be dongle or tissot"
+		die "unknown --device: '$device', must be dongle or xiaomi-mia1"
 		;;
 esac
 

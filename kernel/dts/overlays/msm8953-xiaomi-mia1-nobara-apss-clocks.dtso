@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Overlay for msm8953-xiaomi-tissot-nobara.dts: Linux leaves the CPU cluster's
+ * Overlay for msm8953-xiaomi-mia1-nobara.dts: Linux leaves the CPU cluster's
  * bus clocks alone.
  *
  * No driver holds GCC_APSS_AHB_CLK or GCC_APSS_AXI_CLK, so at the end of the
@@ -10,7 +10,7 @@
  * display and GPU may hide this; this board has neither.
  *
  * Clocks listed in protected-clocks are not registered at all, so they stay
- * as the bootloader left them: on. Tested on tissot on 2026-12-25: with this
+ * as the bootloader left them: on. Tested on xiaomi-mia1 on 2026-12-25: with this
  * property and no clk_ignore_unused, DDR stayed at 2.6-4.4 GB/s. Whether one
  * of the two would be enough is not tested.
  */

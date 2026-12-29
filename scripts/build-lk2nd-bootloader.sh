@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Build lk2nd for the Xiaomi Mi A1 (tissot, MSM8953): the bootloader that starts
+# Build lk2nd for the Xiaomi Mi A1 (xiaomi-mia1, MSM8953): the bootloader that starts
 # our kernel there.
 #
 # Usage: scripts/build-lk2nd-bootloader.sh STEP
@@ -121,8 +121,8 @@ qcdt_dtbs=""
 
 # Everything we create goes here, outside of the repository. The workflow sets
 # OUTPUT_DIR to another place.
-tissot_dir=${TISSOT_DIR:-$HOME/msm8953-debian-tissot}
-output_dir=$(realpath --canonicalize-missing "${OUTPUT_DIR:-$tissot_dir/build/lk2nd-bootloader}")
+xiaomi_mia1_dir=${XIAOMI_MIA1_DIR:-$HOME/msm8953-debian-tissot}
+output_dir=$(realpath --canonicalize-missing "${OUTPUT_DIR:-$xiaomi_mia1_dir/build/lk2nd-bootloader}")
 
 lk2nd_dir=$output_dir/lk2nd                 # the source of lk2nd
 results_dir=$output_dir/dist                # the finished files

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Headphones and microphones for the Mi A1 (tissot), for a main board with the phone's sub-board
+ * Headphones and microphones for the Mi A1 (xiaomi-mia1), for a main board with the phone's sub-board
  * attached: the headphone jack is there.
  *
- * msm8953-xiaomi-tissot-nobara.dts turns the sound card off, this turns it on
+ * msm8953-xiaomi-mia1-nobara.dts turns the sound card off, this turns it on
  * again. The sound comes from the codec in the PM8953 power chip, through the
  * headphone amplifier (GPIO 141). The audio processor (ADSP) feeds it.
  *

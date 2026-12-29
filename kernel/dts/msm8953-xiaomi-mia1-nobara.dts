@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Xiaomi Mi A1 (tissot), as a bare main board: no screen, no touch, no
+ * Xiaomi Mi A1 (xiaomi-mia1), as a bare main board: no screen, no touch, no
  * speaker, no battery. Based on the kernel's own tissot device tree.
  *
  * Everything that needs one of the missing parts is turned off here. To use

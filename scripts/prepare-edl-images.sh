@@ -4,15 +4,15 @@
 # builds from GitHub, and make the images with your settings. Runs on your
 # computer, without root.
 #
-# Usage: scripts/prepare-edl-images.sh [-y] [--device dongle|tissot] [CONFIG_FILE]
+# Usage: scripts/prepare-edl-images.sh [-y] [--device dongle|xiaomi-mia1] [CONFIG_FILE]
 #
 # --device chooses the board:
 #
 #   dongle    the 4G modem dongles (HMUF02, MSM8916). The default.
-#   tissot    the Xiaomi Mi A1 main board (MSM8953)
+#   xiaomi-mia1    the Xiaomi Mi A1 main board (MSM8953)
 #
 # CONFIG_FILE is <device>.conf in the repository, unless you name another one: so
-# dongle.conf or tissot.conf. Copy <device>.conf.example to it and fill it in first.
+# dongle.conf or xiaomi-mia1.conf. Copy <device>.conf.example to it and fill it in first.
 #
 # With -y, it asks nothing. It downloads the latest builds if they are not here yet,
 # and lets all SSH keys log in whose private part is on this computer too.
@@ -21,7 +21,7 @@
 # stay in <device folder>/downloads/, so each build is downloaded only once. The
 # results go to a new directory, <device folder>/images/<date>-<time>/. The device
 # folder is ~/msm8916-debian-dongle for the dongle, ~/msm8953-debian-tissot for the
-# Mi A1; DONGLE_DIR or TISSOT_DIR set another one.
+# Mi A1; DONGLE_DIR or XIAOMI_MIA1_DIR set another one.
 #
 # For the dongle:
 #
@@ -70,7 +70,7 @@ umask 077
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 
-usage="usage: $0 [-y] [--device dongle|tissot] [CONFIG_FILE]"
+usage="usage: $0 [-y] [--device dongle|xiaomi-mia1] [CONFIG_FILE]"
 
 # Read the arguments: the options -y and --device, and the config file.
 assume_yes=
@@ -145,12 +145,12 @@ case $device in
 		#                           the boot they say the same as its log lines there
 		required_kernel_cmdline="earlycon root=PARTLABEL=rootfs console=ttyMSM0,115200 systemd.show_status=false no_framebuffer=true rw rootwait swiotlb=4096"
 		;;
-	tissot)
+	xiaomi-mia1)
 		device_name="the Mi A1"
 		soc=msm8953
-		board=msm8953-xiaomi-tissot-nobara
-		device_dir=${TISSOT_DIR:-$HOME/msm8953-debian-tissot}
-		default_hostname=tissot
+		board=msm8953-xiaomi-mia1-nobara
+		device_dir=${XIAOMI_MIA1_DIR:-$HOME/msm8953-debian-tissot}
+		default_hostname=xiaomi-mia1
 
 		kernel_run_title='^Kernel msm8953'
 
@@ -163,7 +163,7 @@ case $device in
 		extra_bootloader_marker=
 		bootloader_partition_bytes=67108864         # boot_a, boot_b
 
-		# The partitions of tissot (64 GB model), in bytes, from its partition
+		# The partitions of xiaomi-mia1 (64 GB model), in bytes, from its partition
 		# table. lk2nd looks for extlinux.conf on ext2 filesystems over 16 MiB,
 		# so boot.img needs only part of the 3 GiB "system" partition.
 		boot_partition_name=system_a/system_b
@@ -192,7 +192,7 @@ case $device in
 		required_kernel_cmdline="earlycon=msm_serial_dm,0x78af000 console=ttyMSM0,115200 systemd.show_status=false root=PARTLABEL=userdata rw rootwait"
 		;;
 	*)
-		echo "ERROR: unknown --device: '$device', must be dongle or tissot" >&2
+		echo "ERROR: unknown --device: '$device', must be dongle or xiaomi-mia1" >&2
 		exit 1
 		;;
 esac
@@ -784,7 +784,7 @@ write_wifi_connection() {
 	echo "[connection]"
 	echo "id=wifi"
 	echo "type=wifi"
-	if [ "$device" = tissot ]; then
+	if [ "$device" = xiaomi-mia1 ]; then
 		# Never give up: after a power cut the board starts faster than the router.
 		echo "autoconnect-retries=0"
 	fi
@@ -1114,7 +1114,7 @@ finish() {
 			echo
 			echo "  scripts/write-edl-images.sh write-images --img-dir $images_dir"
 			;;
-		tissot)
+		xiaomi-mia1)
 			headline "To write it, with the Mi A1 in EDL mode"
 			echo "This replaces userdata, and boot and system of the active slot X:"
 			echo
@@ -1122,7 +1122,7 @@ finish() {
 			echo "  system_X  boot.img"
 			echo "  userdata  debian-rootfs.img"
 			echo
-			echo "  scripts/write-edl-images.sh write-images --device tissot --img-dir $images_dir"
+			echo "  scripts/write-edl-images.sh write-images --device xiaomi-mia1 --img-dir $images_dir"
 			;;
 	esac
 }

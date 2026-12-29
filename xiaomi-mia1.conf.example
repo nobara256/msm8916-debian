@@ -1,9 +1,9 @@
-# Settings for the Xiaomi Mi A1 (tissot). They go into the images that
+# Settings for the Xiaomi Mi A1 (xiaomi-mia1). They go into the images that
 # prepare-edl-images.sh makes.
 #
-#   1. Copy this file:     cp tissot.conf.example tissot.conf
-#   2. Edit the copy:      nano tissot.conf
-#   3. Make the images:    scripts/prepare-edl-images.sh --device tissot
+#   1. Copy this file:     cp xiaomi-mia1.conf.example xiaomi-mia1.conf
+#   2. Edit the copy:      nano xiaomi-mia1.conf
+#   3. Make the images:    scripts/prepare-edl-images.sh --device xiaomi-mia1
 #
 # Git ignores your copy, so it is never published. It may hold a Wi-Fi password.
 #
@@ -70,8 +70,8 @@ DNS_SERVER=''
 # System
 # ------------------------------------------------------------------------------
 
-# The name in the prompt (debian@tissot) and on the network
-DONGLE_HOSTNAME='tissot'
+# The name in the prompt (debian@xiaomi-mia1) and on the network
+DONGLE_HOSTNAME='xiaomi-mia1'
 
 # Such as 'Asia/Kolkata' or 'Europe/Berlin'. "timedatectl list-timezones" shows all.
 TIMEZONE='Etc/UTC'

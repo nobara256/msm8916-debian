@@ -67,7 +67,7 @@ package_list=$repo_dir/debian/packages-list # what is installed on the board
 
 # Everything we create goes here, outside of the repository. The workflow sets
 # OUTPUT_DIR to another place.
-device_dir=${TISSOT_DIR:-$HOME/msm8953-debian-tissot}
+device_dir=${XIAOMI_MIA1_DIR:-$HOME/msm8953-debian-tissot}
 output_dir=$(realpath --canonicalize-missing "${OUTPUT_DIR:-$device_dir/build/pipewire}")
 pipewire_dir=$output_dir/pipewire           # the downloaded sources
 wireplumber_dir=$output_dir/wireplumber
